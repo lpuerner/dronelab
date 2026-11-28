@@ -366,9 +366,13 @@ What we found:
 - J stops improving after 0.2–1 M steps. Two of three seeds get worse after that, one of them
   crashes in a third of the validation flights at 3 M steps. The training reward stays flat at
   the same time, so it cannot be used to pick a checkpoint.
-- The policy tracks about as well as LQI on validation (6.2 vs 5.6 cm), but changes its motor
-  commands three times as much. The action-change penalty makes up only 0.2 % of the reward, so
-  the policy has almost no reason to be smooth, while J weights smoothness by 0.3.
+- The policy is less accurate than LQI and INDI on path courses (1 m/s: 2.1 vs 1.3 / 1.1 cm;
+  paired, LQI is better on 91 % and INDI on 96 % of the path flights) and changes its motor
+  commands three times as much. Only on hover take-off is it as good. The mean validation RMSE
+  (6.2 vs 5.6 cm) hides this, because the 15 cm hover take-off dominates it.
+- The reward and J disagree. The action-change penalty makes up only 0.2 % of the reward, while
+  J weights smoothness by 0.3; the reward also clips the error at 0.3 m and is collected on
+  random 10 s pieces of courses, not on whole courses with take-off as in validation.
 - In the benchmark PPO is less reliable than the classical controllers (figure-eight at 1 m/s:
   80 % success) and drops to 50 % success at 3 m/s. It is the only controller besides MPPI that
   survives 100 ms motor lag on the gate course.
