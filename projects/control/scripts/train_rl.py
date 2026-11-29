@@ -29,15 +29,24 @@ CKPT = Path("data/rl_checkpoints")
 CKPT_EVERY = 100_000  # [steps]
 
 
-def _make_env(rank: int, randomize: bool, stream: int, w_dact: float | None):
+def _make_env(rank: int, randomize: bool, stream: int, w_dact: float | None,
+              objective: str = "r3", action_tau: float = 0.0, residual: float = 0.0):
     from dronelab.control.rl_env import W_DACT, TrackingEnv
 
     return TrackingEnv(rank=rank, randomize=randomize, stream=stream,
-                       w_dact=W_DACT if w_dact is None else w_dact)
+                       w_dact=W_DACT if w_dact is None else w_dact, objective=objective,
+                       action_tau=action_tau, residual=residual)
+
+
+def _lr(hp: dict):
+    """Constant learning rate, or (``lr_linear``) linear decay to 0 over the run.
+    shortcut: after a resume the decay restarts from the full rate, fine for uninterrupted runs."""
+    lr = hp["learning_rate"]
+    return (lambda progress_remaining: lr * progress_remaining) if hp.get("lr_linear") else lr
 
 
 def _hp(cfg: dict, variant: dict) -> dict:
-    return {**cfg["base"], **{k: v for k, v in variant.items() if k != "name"}}
+    return {**cfg["base"], **{k: v for k, v in variant.items() if k not in ("name", "seed")}}
 
 
 def train(cfg: dict, run: str, hp: dict, steps: int, seed: int, randomize: bool) -> dict:
@@ -55,7 +64,10 @@ def train(cfg: dict, run: str, hp: dict, steps: int, seed: int, randomize: bool)
     torch.set_num_threads(1)
     n = cfg["n_envs"]
     venv = VecMonitor(SubprocVecEnv([functools.partial(_make_env, i, randomize, seed,
-                                                       hp.get("w_dact"))
+                                                       hp.get("w_dact"),
+                                                       hp.get("objective", "r3"),
+                                                       hp.get("action_tau", 0.0),
+                                                       hp.get("residual", 0.0))
                                      for i in range(n)], start_method="spawn"))
     models = sorted(ckpt.glob("model_*_steps.zip"), key=lambda p: int(p.stem.split("_")[1]))
     t_prev = json.loads((ckpt / "time.json").read_text())["wall_s"] if models else 0.0
@@ -69,9 +81,10 @@ def train(cfg: dict, run: str, hp: dict, steps: int, seed: int, randomize: bool)
         venv = VecNormalize(venv, norm_obs=True, norm_reward=True, gamma=hp["gamma"])
         model = PPO(
             "MlpPolicy", venv, seed=seed, device="cpu", verbose=0,
-            learning_rate=hp["learning_rate"], n_steps=hp["n_steps"],
+            learning_rate=_lr(hp), n_steps=hp["n_steps"], target_kl=hp.get("target_kl"),
             batch_size=hp["batch_size"], n_epochs=hp["n_epochs"], gamma=hp["gamma"],
             gae_lambda=hp["gae_lambda"], clip_range=hp["clip_range"], ent_coef=hp["ent_coef"],
+            use_sde=hp.get("use_sde", False), sde_sample_freq=hp.get("sde_sample_freq", -1),
             policy_kwargs={"net_arch": list(hp["net"]), "log_std_init": hp["log_std_init"]})
     from stable_baselines3.common.logger import configure
 
@@ -93,17 +106,19 @@ def train(cfg: dict, run: str, hp: dict, steps: int, seed: int, randomize: bool)
     venv.close()
     info = {"run": run, "hp": hp, "seed": seed, "randomize": randomize, "steps": steps,
             "wall_h": wall / 3600, "cpu_h": wall / 3600 * n,  # n env workers busy throughout
-            "steps_per_s": steps / wall, **validate(out)}
+            "steps_per_s": steps / wall,
+            **validate(out, hp.get("action_tau", 0.0), hp.get("residual", 0.0))}
     (out / "info.json").write_text(json.dumps(info, indent=2))
     print(f"[{run}] done: J {info['J']:.3f}, {info['steps_per_s']:.0f} steps/s", flush=True)
     return info
 
 
-def validate(out: Path) -> dict:
+def validate(out: Path, action_tau: float = 0.0, residual: float = 0.0) -> dict:
     from dronelab.control.tuning.protocol import objective_value, validation_episodes
     from dronelab.core.eval.parallel import EpisodePool
 
-    gains = {"model": str(out / "model.zip"), "vecnormalize": str(out / "vecnormalize.pkl")}
+    gains = {"model": str(out / "model.zip"), "vecnormalize": str(out / "vecnormalize.pkl"),
+             "action_tau": action_tau, "residual": residual}
     with EpisodePool(2) as pool:
         rows = pool.map(validation_episodes("ppo", gains))
     return objective_value(rows)
@@ -115,12 +130,15 @@ def main() -> None:
     ap.add_argument("--stage", default="all",
                     choices=["smoke", "search", "final", "dr", "ablation", "all"])
     ap.add_argument("--steps", type=int, default=100_000, help="smoke only")
+    ap.add_argument("--variant", default=None, help="smoke only: an ablation entry by name")
     args = ap.parse_args()
     cfg = yaml.safe_load(open(args.config))
     os.environ.setdefault("OMP_NUM_THREADS", "1")
 
     if args.stage == "smoke":
-        info = train(cfg, f"smoke_{args.steps}", _hp(cfg, {}), args.steps, 0, False)
+        v = next((v for v in cfg["ablation"] if v["name"] == args.variant), {})
+        name = f"smoke_{args.steps}" + (f"_{args.variant}" if args.variant else "")
+        info = train(cfg, name, _hp(cfg, v), args.steps, 0, False)
         print(json.dumps(info, indent=2))
         return
     search = []
@@ -142,8 +160,9 @@ def main() -> None:
             train(cfg, f"dr_s{s}", best["hp"], cfg["steps_dr"], s, True)
     if args.stage == "ablation":
         for v in cfg["ablation"]:
-            train(cfg, f"abl_{v['name']}_s0", _hp({"base": best["hp"]}, v),
-                  cfg["steps_ablation"], 0, False)
+            s = v.get("seed", 0)
+            train(cfg, f"abl_{v['name']}_s{s}", _hp({"base": best["hp"]}, v),
+                  cfg["steps_ablation"], s, False)
 
 
 if __name__ == "__main__":

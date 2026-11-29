@@ -7,7 +7,7 @@ Details are in the subproject READMEs.
 
 | # | Subproject | Stages | Status |
 |---|---|---|---|
-| 1 | [Control](../projects/control/README.md) | R1–R4 benchmarked | R1 (`real` world): LQI 1.3 cm RMSE at 1 m/s (3.5 cm at 3 m/s), PID 2.2 cm (5.1 cm), untuned DSL-PID 6.6 cm (20 % survive 3 m/s). R2: INDI tuned to J 0.70 on validation, most accurate and most robust under wind and payload; INDI-SG variant (Savitzky-Golay acceleration) about equal. R3: PPO (thrust + body rates), best checkpoint J 1.62; less accurate than LQI and INDI on path courses (2.1 vs 1.3 / 1.1 cm at 1 m/s) and three times the command change; training longer than ~1 M steps made it worse (two ablations running). R4: MPPI with the `phys+mlp` surrogate, J 0.65, only controller that survives 100 ms motor lag on every course, ~80 ms per step. Only MPPI survives `combo_strong` at all regularly (60–80 %). |
+| 1 | [Control](../projects/control/README.md) | R1–R4 benchmarked | R1 (`real` world): LQI 1.3 cm RMSE at 1 m/s (3.5 cm at 3 m/s), PID 2.2 cm (5.1 cm), untuned DSL-PID 6.6 cm (20 % survive 3 m/s). R2: INDI tuned to J 0.70 on validation, most accurate and most robust under wind and payload; INDI-SG variant (Savitzky-Golay acceleration) about equal. R3 (closed): PPO (thrust + body rates), best checkpoint J 1.62; less accurate than LQI and INDI on path courses (2.1 vs 1.3 / 1.1 cm at 1 m/s) and three times the command change, but survives 100 ms motor lag; late collapse caused by the shrinking action std (fixed with a KL limit, best J unchanged); a J-like reward needs an action filter and trades accuracy for smoothness; residual RL on INDI finds no improvement (J 0.705 vs 0.703). R4: MPPI with the `phys+mlp` surrogate, J 0.65, only controller that survives 100 ms motor lag on every course, ~80 ms per step. Only MPPI survives `combo_strong` at all regularly (60–80 %). |
 | 2 | [Surrogate](../projects/surrogate/README.md) | S1–S3 done (first round) · GRU, T5 open | `phys+mlp` ≈ 0.1 cm after 0.42 s on T1–T3, 2–4× better than `mlp`; physics alone tilts away. Under disturbances (T4) ~8 cm; an estimated disturbance force lowers wind / payload errors by a factor of 10–100. Rollout 512 × 20 steps: 32–103 ms, not real-time yet. |
 | 3 | Autonomy | A0, A1 done · A2, A4 next · A3 dropped | Gate racing on the `gates` courses without a given path; touching a gate frame counts as a crash. A1 (spline through the gates + curvature-limited speed profile): best budget 0.6 g, median lap time 3.7 s at 100 % success for INDI and LQI (40 validation seeds). A1+ (crossing points optimised inside the opening): 3.67 s for INDI (98 %); LQI hits the frames more often (best 4.1 s at 0.4 g). A2: PPO with gate-progress reward. A3 (MPPI with gate progress) dropped: compute time and no clear gain over the classical controllers in R4. |
 | 4 | Path planning | P1–P4 planned | Pillar forest with known map: front-ends A* and RRT* × back-ends spline + curvature profile and minimum snap, flown by INDI/LQI. Question: is the shortest path also the fastest flight? |
@@ -20,16 +20,16 @@ R4 was done before R2 and R3 because it needs the finished surrogate.
 
 | Order | Stage | Content | Budget |
 |---|---|---|---|
-| 1 | R3 | finish: domain-randomisation run (1 × 1 M), two ablations of the late instability (learning rate 1e-4; stronger action-change penalty), decide on a rerun with a smoothness penalty in the units of J; afterwards close surrogate test set T5 (INDI + PPO flights) | running, ~5 h |
-| 2 | A | A2 PPO through the gates (gate-progress reward, smoothness penalty as in J, gate-observation noise, 3 seeds × 1 M, checkpoint chosen by a gate-race score J_A) · A4 benchmark of A1, A1+, A2 | ~3 h training |
-| 3 | P | arena generator, A* / RRT*, minimum snap, flight benchmark; afterwards A1 re-flown with minimum snap | not yet estimated |
-| 4 | Z | IMU + UWB sensor model, EKF, surrogate EKF, closed loop | not yet estimated |
-| 5 | V | camera images + dataset, detector, gate pose, gate flight (needs OpenCV) | not yet estimated |
+| 1 | A | A2 PPO through the gates (gate-progress reward, smoothness penalty as in J, gate-observation noise, 3 seeds × 1 M, checkpoint chosen by a gate-race score J_A) · A4 benchmark of A1, A1+, A2 | ~3 h training |
+| 2 | P | arena generator, A* / RRT*, minimum snap, flight benchmark; afterwards A1 re-flown with minimum snap | not yet estimated |
+| 3 | Z | IMU + UWB sensor model, EKF, surrogate EKF, closed loop | not yet estimated |
+| 4 | V | camera images + dataset, detector, gate pose, gate flight (needs OpenCV) | not yet estimated |
 
-R3 throughput: 340 steps/s with 2 environments, i.e. 0.8 h per 1 M steps. The R3 runs showed that
-the training reward hardly reacts to command smoothness and that validation J stops improving
-after 0.2–1 M steps; A2 therefore uses 1 M steps per seed and selects checkpoints on validation,
-not on the reward.
+R3 throughput: 340 steps/s with 2 environments, i.e. 0.8 h per 1 M steps (residual RL with INDI
+in the loop: 230–260 steps/s). Lessons for A2 from R3: select checkpoints on validation, not on
+the reward; use `target_kl` 0.02 against the late collapse; a smoothness term needs an action
+low-pass, otherwise exploration noise dominates it; keep the per-step reward non-negative.
+Still open from R3: surrogate test set T5 (INDI + PPO flights).
 
 Z3 (surrogate EKF) gets its own detailed plan first: the filter state must carry the surrogate's
 motor state and history window, and the 240 Hz IMU is averaged per control step. Paired Wilcoxon

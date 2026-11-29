@@ -1,0 +1,31 @@
+{
+  "run": "abl_wdact03_s0",
+  "hp": {
+    "learning_rate": 0.0003,
+    "n_steps": 2048,
+    "batch_size": 256,
+    "n_epochs": 10,
+    "gamma": 0.99,
+    "gae_lambda": 0.95,
+    "clip_range": 0.2,
+    "ent_coef": 0.0,
+    "net": [
+      128,
+      128
+    ],
+    "log_std_init": -1.0,
+    "w_dact": 0.3
+  },
+  "seed": 0,
+  "randomize": false,
+  "steps": 2000000,
+  "wall_h": 1.463326837354236,
+  "cpu_h": 2.926653674708472,
+  "steps_per_s": 379.6524066763008,
+  "rmse": 0.07896555088484783,
+  "smoothness": 0.0029843669620839195,
+  "rmse_rel": 0.9662336482310443,
+  "smooth_rel": 2.4756577579962493,
+  "crash_rate": 0.025,
+  "J": 1.733930975629919
+}

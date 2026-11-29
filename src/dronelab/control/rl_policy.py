@@ -31,13 +31,14 @@ class PPOController(Controller):
         self.mean, self.std = vn.obs_rms.mean, np.sqrt(vn.obs_rms.var + vn.epsilon)
         self.clip = vn.clip_obs
         self.dt = ctrl_dt
-        self.act_map = ActionMap(params, ctrl_dt)
+        self.act_map = ActionMap(params, ctrl_dt, float(gains.get("action_tau", 0.0)),
+                                 float(gains.get("residual", 0.0)))
         self.course = None
         self.reset()
 
     def reset(self) -> None:
         self.k = 0
-        self.last_action = np.zeros(4, np.float32)
+        self.last_action = np.zeros(self.act_map.n, np.float32)
         self.act_map.reset()
 
     def set_course(self, course) -> None:
@@ -49,9 +50,9 @@ class PPOController(Controller):
             preview = [ref.pos] * len(PREVIEW)
         else:
             preview = [self.course.reference(t + tau).pos for tau in PREVIEW]
-        obs = observation(state, ref, preview, self.last_action)
+        obs = observation(state, ref, preview, self.act_map.a_f)
         obs = np.clip((obs - self.mean) / self.std, -self.clip, self.clip)
         a, _ = self.model.predict(obs.astype(np.float32), deterministic=True)
         self.last_action = np.clip(a, -1.0, 1.0).astype(np.float32)
         self.k += 1
-        return self.act_map(self.last_action, state)
+        return self.act_map(self.last_action, state, ref)

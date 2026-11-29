@@ -34,6 +34,13 @@ def _ckpt(root: Path, n: int) -> tuple[Path, Path]:
     return root / f"model_{n}_steps.zip", root / f"model_vecnormalize_{n}_steps.pkl"
 
 
+def _extra(cfg: dict, run: str) -> dict:
+    """Action low-pass and residual scale of a run (from its info.json, written at the end)."""
+    f = OUT / cfg["name"] / run / "info.json"
+    hp = json.loads(f.read_text())["hp"] if f.exists() else {}
+    return {k: float(hp.get(k, 0.0)) for k in ("action_tau", "residual")}
+
+
 def evaluate(cfg: dict, runs: list[str], every: int, table: Path) -> None:
     from dronelab.control.tuning.protocol import objective_value, validation_episodes
     from dronelab.core.eval.parallel import EpisodePool
@@ -49,13 +56,14 @@ def evaluate(cfg: dict, runs: list[str], every: int, table: Path) -> None:
             w.writeheader()
         for run in runs:
             root = CKPT / cfg["name"] / run
+            extra = _extra(cfg, run)
             for n in sorted(int(m.stem.split("_")[1]) for m in root.glob("model_*_steps.zip")):
                 if n % every or (run, n) in done:
                     continue
                 m, vn = _ckpt(root, n)
                 tic = time.time()
                 o = objective_value(pool.map(validation_episodes(
-                    "ppo", {"model": str(m), "vecnormalize": str(vn)})))
+                    "ppo", {"model": str(m), "vecnormalize": str(vn), **extra})))
                 w.writerow({"run": run, "steps": n, **{k: o[k] for k in FIELDS[2:6]},
                             "eval_s": time.time() - tic})
                 f.flush()
@@ -88,8 +96,18 @@ def select(cfg: dict, rows: list[dict]) -> None:
         (d / "best_params.yaml").write_text(yaml.safe_dump({
             "model": (src / "best_model.zip").as_posix(),
             "vecnormalize": (src / "best_vecnormalize.pkl").as_posix(),
-            "run": run, "steps": int(best[run]["steps"]), "J": float(best[run]["J"])}))
+            "run": run, "steps": int(best[run]["steps"]), "J": float(best[run]["J"]),
+            **_extra(cfg, run)}))
         print(f"{name} <- {run} @ {best[run]['steps']}", flush=True)
+
+
+PANELS = (  # (title, runs); other runs (pre-checks, single ablations) only in checkpoints.csv
+    ("PPO, R3 reward (benchmark: final_s0)", ["final_s0", "final_s1", "final_s2", "dr_s0"]),
+    ("J reward + action filter: KL limit", ["abl_jfiltstd1_s0", "abl_jfiltstd1_s1",
+                                            "abl_jfiltstd1_s2", "abl_jkl_s2", "abl_jkllin_s2"]),
+    ("residual RL on INDI", ["abl_res05std2_s0", "abl_res05std2_s1", "abl_res05std2_s2",
+                             "abl_res1std2_s0"]),
+)
 
 
 def plot(cfg: dict, rows: list[dict], path: Path) -> None:
@@ -100,26 +118,31 @@ def plot(cfg: dict, rows: list[dict], path: Path) -> None:
 
     from dronelab.core.eval.plots import save_captioned
 
-    fig, ax = plt.subplots(figsize=(6.4, 3.6))
+    fig, axes = plt.subplots(1, len(PANELS), figsize=(12.0, 3.8), sharey=True)
     cmap = plt.get_cmap("tab10")
-    for i, run in enumerate(sorted({r["run"] for r in rows})):
-        rr = sorted((int(r["steps"]), float(r["J"]), float(r["crash_rate"]))
-                    for r in rows if r["run"] == run)
-        x = [s / 1e6 for s, _, _ in rr]
-        ax.plot(x, [j for _, j, _ in rr], marker="o", ms=3.5, lw=1.2, color=cmap(i), label=run)
-        cx = [s / 1e6 for s, _, c in rr if c > 0]
-        ax.scatter(cx, [j for _, j, c in rr if c > 0], s=40, facecolors="none",
-                   edgecolors=cmap(i), lw=1.0)
-    for c, ls in (("lqi", "--"), ("indi", ":")):
-        f = PARAMS / c / "summary.json"
-        if f.exists():
-            j = json.loads(f.read_text())["validation_selected"]["J"]
-            ax.axhline(j, color="#6b6a66", ls=ls, lw=1.0, label=f"{c.upper()} (tuned) {j:.2f}")
-    ax.set_yscale("log")
-    ax.set_xlabel("training steps [M]")
-    ax.set_ylabel("validation J (lower is better)")
-    ax.grid(True, color="#e4e3df", lw=0.8)
-    ax.legend(frameon=False, fontsize=7.5, ncol=2)
+    for ax, (title, runs) in zip(axes, PANELS, strict=True):
+        for i, run in enumerate(runs):
+            rr = sorted((int(r["steps"]), float(r["J"]), float(r["crash_rate"]))
+                        for r in rows if r["run"] == run)
+            if not rr:
+                continue
+            x = [s / 1e6 for s, _, _ in rr]
+            ax.plot(x, [j for _, j, _ in rr], marker="o", ms=3.5, lw=1.2, color=cmap(i),
+                    label=run)
+            cx = [s / 1e6 for s, _, c in rr if c > 0]
+            ax.scatter(cx, [j for _, j, c in rr if c > 0], s=40, facecolors="none",
+                       edgecolors=cmap(i), lw=1.0)
+        for c, ls in (("lqi", "--"), ("indi", ":")):
+            f = PARAMS / c / "summary.json"
+            if f.exists():
+                j = json.loads(f.read_text())["validation_selected"]["J"]
+                ax.axhline(j, color="#6b6a66", ls=ls, lw=1.0, label=f"{c.upper()} (tuned) {j:.2f}")
+        ax.set_yscale("log")
+        ax.set_title(title, fontsize=9)
+        ax.set_xlabel("training steps [M]")
+        ax.grid(True, color="#e4e3df", lw=0.8)
+        ax.legend(frameon=False, fontsize=7)
+    axes[0].set_ylabel("validation J (lower is better)")
     fig.tight_layout()
     save_captioned(fig, path, "R3: validation J over training",
                    "Test: every saved PPO checkpoint flown on the 40 validation episodes of the "

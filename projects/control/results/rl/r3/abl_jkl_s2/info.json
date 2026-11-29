@@ -1,0 +1,33 @@
+{
+  "run": "abl_jkl_s2",
+  "hp": {
+    "learning_rate": 0.0003,
+    "n_steps": 2048,
+    "batch_size": 256,
+    "n_epochs": 10,
+    "gamma": 0.99,
+    "gae_lambda": 0.95,
+    "clip_range": 0.2,
+    "ent_coef": 0.0,
+    "net": [
+      128,
+      128
+    ],
+    "log_std_init": -1.0,
+    "objective": "j",
+    "action_tau": 0.04,
+    "target_kl": 0.02
+  },
+  "seed": 2,
+  "randomize": false,
+  "steps": 1500000,
+  "wall_h": 1.3383280207713446,
+  "cpu_h": 2.676656041542689,
+  "steps_per_s": 311.3337389637266,
+  "rmse": 0.09699359276283001,
+  "smoothness": 0.0032560357178823885,
+  "rmse_rel": 1.4448281305618922,
+  "smooth_rel": 2.7322588081140946,
+  "crash_rate": 0.05,
+  "J": 2.3145057729961205
+}

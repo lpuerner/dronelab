@@ -10,10 +10,46 @@ seeds_final: [0, 1, 2]
 seeds_dr: [0]
 steps_dr: 1000000        # 3 M final runs got worse after ~1 M steps (j_over_steps.png)
 # Ablation of the late instability: best configuration with one change, seed 0, 2 M steps.
-steps_ablation: 2000000
+steps_ablation: 1500000   # lr1e-4, wdact03, jreward ran 2 M; best checkpoints mostly < 1.5 M
 ablation:
   - {name: lr1e-4, learning_rate: 1.0e-4}
   - {name: wdact03, w_dact: 0.3}   # stronger action-change penalty (default 0.1)
+  - {name: jreward, objective: j}   # per-step J reward, whole-course episodes (rl_env)
+  # gSDE: state-dependent exploration noise, resampled every 16 steps, so the noise does not
+  # dominate the smoothness term of the J reward (white noise std 0.035 alone ~14 x reference)
+  # tried in a 200 k pre-check, not trained further: deterministic policy itself jittery
+  # (13 x reference delta rpm): {name: jsde, objective: j, use_sde: true, sde_sample_freq: 16,
+  # log_std_init: -2.0}
+  # action low-pass (40 ms) inside the controller, so exploration noise is filtered as well
+  # 200 k pre-checks with initial std 0.14 (log_std_init -2) tracked badly with either reward
+  # (J ~5, 24 cm): {name: jfilt, objective: j, action_tau: 0.04, log_std_init: -2.0},
+  # {name: r3filt, action_tau: 0.04, log_std_init: -2.0}. With std 0.37: J 2.29 at 200 k.
+  # Night run (in priority order): J reward + filter (3 seeds), filter alone, J reward alone.
+  - {name: jfiltstd1, objective: j, action_tau: 0.04}
+  - {name: r3filtstd1, action_tau: 0.04}
+  - {name: jfiltstd1, seed: 1, objective: j, action_tau: 0.04}
+  - {name: jfiltstd1, seed: 2, objective: j, action_tau: 0.04}
+  - {name: jnofilt, objective: j}
+  # Late instability: action std shrinks 0.34 -> 0.03 while the learning rate stays, approx_kl
+  # grows from 0.01 to 0.3-1.3 (clip fraction 0.6), J collapses at the KL peaks. Fix: stop the
+  # epochs of an update at KL 0.02 (SB3 target_kl), optionally linear learning-rate decay.
+  - {name: jkl, seed: 2, objective: j, action_tau: 0.04, target_kl: 0.02}
+  - {name: jkllin, seed: 2, objective: j, action_tau: 0.04, target_kl: 0.02, lr_linear: true}
+  # Residual RL: the tuned INDI flies, the policy adds up to `residual` m/s^2 to its desired
+  # acceleration (rl_env.ActionMap); J reward, filter and target_kl as in jkl.
+  # 200 k pre-checks (smoke): {name: res, objective: j, action_tau: 0.04, target_kl: 0.02,
+  # residual: 2.0} -> J 0.85 (INDI alone 0.70)
+  # exploration noise 0.37 x 2 m/s^2 >> the INDI command for a 1 cm error (~0.2 m/s^2) -> finer:
+  # residual 0.5 -> J 0.72; residual 0.5 with std 0.14 (log_std_init -2) -> J 0.706 (= INDI).
+  # Night run: the latter on 3 seeds, and residual 1.0 with std 0.14.
+  - {name: res05std2, objective: j, action_tau: 0.04, target_kl: 0.02, residual: 0.5,
+     log_std_init: -2.0}
+  - {name: res05std2, seed: 1, objective: j, action_tau: 0.04, target_kl: 0.02, residual: 0.5,
+     log_std_init: -2.0}
+  - {name: res05std2, seed: 2, objective: j, action_tau: 0.04, target_kl: 0.02, residual: 0.5,
+     log_std_init: -2.0}
+  - {name: res1std2, objective: j, action_tau: 0.04, target_kl: 0.02, residual: 1.0,
+     log_std_init: -2.0}
 base:
   learning_rate: 3.0e-4
   n_steps: 2048          # per env -> 4096 samples per update

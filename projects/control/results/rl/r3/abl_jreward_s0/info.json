@@ -1,0 +1,31 @@
+{
+  "run": "abl_jreward_s0",
+  "hp": {
+    "learning_rate": 0.0003,
+    "n_steps": 2048,
+    "batch_size": 256,
+    "n_epochs": 10,
+    "gamma": 0.99,
+    "gae_lambda": 0.95,
+    "clip_range": 0.2,
+    "ent_coef": 0.0,
+    "net": [
+      128,
+      128
+    ],
+    "log_std_init": -1.0,
+    "objective": "j"
+  },
+  "seed": 0,
+  "randomize": false,
+  "steps": 2000000,
+  "wall_h": 1.432584957016839,
+  "cpu_h": 2.865169914033678,
+  "steps_per_s": 387.7993782040149,
+  "rmse": 0.06453581509330206,
+  "smoothness": 0.20135519834150886,
+  "rmse_rel": 0.7113546340155259,
+  "smooth_rel": 169.6614515057884,
+  "crash_rate": 0.025,
+  "J": 51.634790085752044
+}

@@ -1,0 +1,31 @@
+{
+  "run": "abl_jnofilt_s0",
+  "hp": {
+    "learning_rate": 0.0003,
+    "n_steps": 2048,
+    "batch_size": 256,
+    "n_epochs": 10,
+    "gamma": 0.99,
+    "gae_lambda": 0.95,
+    "clip_range": 0.2,
+    "ent_coef": 0.0,
+    "net": [
+      128,
+      128
+    ],
+    "log_std_init": -1.0,
+    "objective": "j"
+  },
+  "seed": 0,
+  "randomize": false,
+  "steps": 1500000,
+  "wall_h": 1.0727287009689543,
+  "cpu_h": 2.1454574019379087,
+  "steps_per_s": 388.41756195234433,
+  "rmse": 0.0608226358435205,
+  "smoothness": 0.09861768173461004,
+  "rmse_rel": 0.6382780632475769,
+  "smooth_rel": 82.32698597144369,
+  "crash_rate": 0.025,
+  "J": 25.361373854680682
+}

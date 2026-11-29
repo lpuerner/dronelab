@@ -90,6 +90,7 @@ class INDIController(CascadedPID):
         self.wdot_f = np.zeros(3)  # filtered measured angular acceleration (body)
         self.f_f = np.array([0.0, 0.0, p.mass * p.gravity])  # filtered thrust vector (world)
         self.tau_f = np.zeros(3)  # filtered torque (body)
+        self.acc_offset = np.zeros(3)  # [m/s^2] world, added to a_des (residual RL, R3)
         if self.w_sg is not None:  # external force f - m a per past interval (world)
             self.d_hist = np.tile(self.f_f, (len(self.w_sg), 1))
 
@@ -117,7 +118,7 @@ class INDIController(CascadedPID):
 
         kp = np.array([g.pos_kp_xy, g.pos_kp_xy, g.pos_kp_z])
         kd = np.array([g.pos_kd_xy, g.pos_kd_xy, g.pos_kd_z])
-        a_des = ref.acc + kp * (ref.pos - s.pos) + kd * (ref.vel - s.vel)
+        a_des = ref.acc + kp * (ref.pos - s.pos) + kd * (ref.vel - s.vel) + self.acc_offset
         f_cmd = self.limit_thrust_vector(f_ext + p.mass * a_des)
         thrust = max(float(f_cmd @ R[:, 2]), 0.0)
         w_des = self.attitude_control(R, self.desired_rotation(f_cmd, ref.yaw))

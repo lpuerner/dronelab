@@ -1,0 +1,32 @@
+{
+  "run": "abl_jfiltstd1_s2",
+  "hp": {
+    "learning_rate": 0.0003,
+    "n_steps": 2048,
+    "batch_size": 256,
+    "n_epochs": 10,
+    "gamma": 0.99,
+    "gae_lambda": 0.95,
+    "clip_range": 0.2,
+    "ent_coef": 0.0,
+    "net": [
+      128,
+      128
+    ],
+    "log_std_init": -1.0,
+    "objective": "j",
+    "action_tau": 0.04
+  },
+  "seed": 2,
+  "randomize": false,
+  "steps": 1500000,
+  "wall_h": 1.0744649832116233,
+  "cpu_h": 2.1489299664232466,
+  "steps_per_s": 387.7898983931813,
+  "rmse": 0.26367609632952993,
+  "smoothness": 0.002890995136210591,
+  "rmse_rel": 4.473680127417699,
+  "smooth_rel": 2.4270527984726846,
+  "crash_rate": 0.4,
+  "J": 5.601795966959505
+}

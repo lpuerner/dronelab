@@ -215,4 +215,4 @@ Hover and path courses are tested separately because their RMSE scales differ.
 
 Controller compute time per step (median): dsl_pid 1.244 ms, pid 0.731 ms, lqi 0.303 ms, indi 0.687 ms, indi_sg 0.637 ms, mppi_hybrid 78.483 ms, mppi_urdf 34.481 ms, ppo 1.173 ms.
 
-_3400 episodes, git 15c6cca-dirty, config 5aad03090e_
+_3825 episodes, git 15c6cca-dirty, config 5aad03090e_

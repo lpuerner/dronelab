@@ -1,5 +1,7 @@
 J: 2.0796491904274292
+action_tau: 0.0
 model: projects/control/results/rl/r3/dr_s0/best_model.zip
+residual: 0.0
 run: dr_s0
 steps: 300000
 vecnormalize: projects/control/results/rl/r3/dr_s0/best_vecnormalize.pkl

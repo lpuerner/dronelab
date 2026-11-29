@@ -8,7 +8,7 @@ Part of [dronelab](../../README.md). All controllers fly the same randomised cou
 |---|---|---|
 | R1 | cascaded PID (reference: gym-pybullet-drones `DSLPIDControl` [1]), own PID, LQI | tuned and benchmarked |
 | R2 | INDI (incremental nonlinear dynamic inversion), variant INDI-SG | tuned and benchmarked |
-| R3 | learned controller: PPO policy (collective thrust + body rates) | first round benchmarked, ablations running |
+| R3 | learned controller: PPO policy (collective thrust + body rates), residual RL on INDI | benchmarked, closed |
 | R4 | sampling MPC (MPPI) with the learned dynamics model from subproject 2 | tuned and benchmarked, ablations not yet flown |
 
 Disturbances: mass change (payload), constant wind + gusts, motor lag, sensor noise, drag + ground effect, combinations.
@@ -318,7 +318,7 @@ Hover and path courses are tested separately because their RMSE scales differ.
 
 Controller compute time per step (median): dsl_pid 1.244 ms, pid 0.731 ms, lqi 0.303 ms, indi 0.687 ms, indi_sg 0.637 ms, mppi_hybrid 78.483 ms, mppi_urdf 34.481 ms, ppo 1.173 ms.
 
-_3400 episodes, git 15c6cca-dirty, config 5aad03090e_
+_3825 episodes, git 15c6cca-dirty, config 5aad03090e_
 <!-- STAGE1-RESULTS:END -->
 
 ## R2 – INDI
@@ -342,43 +342,87 @@ translation uses the slope of a straight line through the last few velocities (S
 order 1) instead of the low-pass. It tunes to the same J (0.71 vs 0.70) and is more robust under
 high sensor noise (gate course at `noise_high`: 1.7 vs 4.8 cm).
 
-## R3 – PPO tracking policy (first round)
+## R3 – PPO tracking policy
 
-`src/dronelab/control/rl_env.py`, `rl_policy.py`, `scripts/train_rl.py`. A PPO policy
-(Stable-Baselines3, MLP 128 × 128) outputs collective thrust and desired body rates; the rate loop
-of the tuned PID turns them into motor speeds, as in the MPPI. Observation (32 values, yaw frame):
-position and velocity error, reference acceleration, reference positions 0.2 / 0.4 / 0.6 s ahead,
-attitude, body rates, height, last action. Reward per step:
-1 − min(error / 0.3 m, 1) − 0.1 |Δaction| − 0.005 |ω|², −50 and episode end on a crash or more
-than 1 m error. Training episodes: 10 s pieces of random tuning-family courses (seeds 10 000+) at
-0.25–1.5 m/s, `real` world, nominal.
+`src/dronelab/control/rl_env.py`, `rl_policy.py`, `scripts/train_rl.py`,
+`scripts/eval_rl_checkpoints.py`, config `configs/rl/r3.yaml`. A PPO policy (Stable-Baselines3,
+MLP 128 × 128) outputs collective thrust and desired body rates; the rate loop of the tuned PID
+turns them into motor speeds, as in the MPPI. Observation (32 values, yaw frame): position and
+velocity error, reference acceleration, reference positions 0.2 / 0.4 / 0.6 s ahead, attitude,
+body rates, height, last action. Reward per step: 1 − min(error / 0.3 m, 1) − 0.1 |Δaction| −
+0.005 |ω|², −50 and episode end on a crash or more than 1 m error. Training episodes: 10 s pieces
+of random tuning-family courses (seeds 10 000+) at 0.25–1.5 m/s, `real` world, nominal.
 
 Protocol: 6 hyperparameter variants × 1 M steps, then the best one with 3 seeds × 3 M steps.
-Every saved checkpoint (every 100 k steps) was flown on the same 40 validation episodes and scored
-with the same objective J as the tuned controllers; the benchmark uses the best checkpoint
-(seed 0 at 2.4 M steps, J 1.62; LQI 0.80, INDI 0.70). Training cost: 0.8 h (1.6 CPU-h) per
-1 M steps on 2 cores.
+Every saved checkpoint was flown on the same 40 validation episodes and scored with the same
+objective J as the tuned controllers; the benchmark uses the best checkpoint (`ppo`: seed 0 at
+2.4 M steps, J 1.62; LQI 0.80, INDI 0.70). Training cost: 0.8 h (1.6 CPU-h) per 1 M steps on
+2 cores. Ablations and variants below are single runs of 1.5–2 M steps (one seed unless stated),
+compared with the same validation J.
 
 ![validation J over training](results/rl/r3/j_over_steps.png)
 
 What we found:
 
-- J stops improving after 0.2–1 M steps. Two of three seeds get worse after that, one of them
-  crashes in a third of the validation flights at 3 M steps. The training reward stays flat at
-  the same time, so it cannot be used to pick a checkpoint.
-- The policy is less accurate than LQI and INDI on path courses (1 m/s: 2.1 vs 1.3 / 1.1 cm;
-  paired, LQI is better on 91 % and INDI on 96 % of the path flights) and changes its motor
-  commands three times as much. Only on hover take-off is it as good. The mean validation RMSE
-  (6.2 vs 5.6 cm) hides this, because the 15 cm hover take-off dominates it.
-- The reward and J disagree. The action-change penalty makes up only 0.2 % of the reward, while
-  J weights smoothness by 0.3; the reward also clips the error at 0.3 m and is collected on
-  random 10 s pieces of courses, not on whole courses with take-off as in validation.
-- In the benchmark PPO is less reliable than the classical controllers (figure-eight at 1 m/s:
-  80 % success) and drops to 50 % success at 3 m/s. It is the only controller besides MPPI that
-  survives 100 ms motor lag on the gate course.
+- **Less accurate than LQI and INDI on path courses.** At 1 m/s: 2.1 vs 1.3 / 1.1 cm (paired, LQI
+  is better on 91 % and INDI on 96 % of the path flights), with three times the command change.
+  Only on hover take-off is it as good; the mean validation RMSE (6.2 vs 5.6 cm) hides this,
+  because the 15–19 cm hover take-off dominates it.
+- **Less reliable, but robust to motor lag.** Figure-eight at 1 m/s: 80 % success, 50 % at 3 m/s.
+  Under 100 ms motor lag (part B: hover, figure-eight, gates) it finishes 13 of 15 flights, INDI
+  5; besides MPPI it is the only controller that survives it on the gate course. It never
+  assumed a motor model that could be wrong.
+- **J stops improving after 0.2–1 M steps and then collapses.** Two of three seeds get worse,
+  one crashes in a third of the validation flights at 3 M steps; the training reward stays flat
+  meanwhile, so checkpoints must be chosen on validation. Cause, from the training logs: the
+  action standard deviation shrinks from 0.34 to 0.03 while the learning rate stays constant.
+  For a Gaussian policy the KL divergence of a mean shift Δμ grows like Δμ² / σ², so the same
+  gradient step moves the policy ~100× further; `approx_kl` rises from 0.01 to 0.3–1.3 (clip
+  fraction 0.6) and J collapses at the KL peaks. Stopping the epochs of an update at KL 0.02
+  (SB3 `target_kl`) removes the collapse (J 1.9 instead of 3.6–5.3 at 1.4 M steps, RMSE stays
+  8–10 cm instead of 16–22 cm), but does not improve the best checkpoint (1.72 vs 1.64, same
+  seed). An additional linear learning-rate decay does not help.
+- **The reward measures something else than J.** The action-change penalty makes up only 0.2 %
+  of the reward, while J weights smoothness by 0.3. A per-step form of J as reward (whole courses
+  with take-off, error and command change in units of the reference controller) only works with
+  two changes: a 40 ms low-pass on the action, because white exploration noise alone causes
+  14–160× the reference command change and drowns the smoothness term (without it smoothness
+  explodes, 0.3 · smooth_rel 0.7 → 22), and a non-negative per-step reward, because with a
+  negative one plus a 50-step crash penalty the policy learned to crash early (discounted
+  horizon ~100 steps). An initial action std of 0.14 instead of 0.37 cripples learning with
+  either reward (J ~5).
+- **Accurate or smooth, not both.** With the J reward and the filter the policy is about as
+  smooth as LQI (smooth_rel 1.3–1.6 per family vs 3.1–3.6 for `ppo`) but tracks path courses
+  to 4–6 cm instead of 2 cm; the best J is the same (1.64 vs 1.62). INDI reaches 1 cm at
+  smooth_rel 0.8–0.9. Likely reasons: the policy has to learn the thrust and attitude mapping
+  that INDI and LQI compute from the model, it has no integral state for steady offsets, and the
+  reward difference between 5 cm and 1 cm error is small compared with the exploration noise.
+- **Residual RL does not improve INDI.** The tuned INDI flies and the policy only adds up to
+  0.5 or 1 m/s² to its desired acceleration (zero action = INDI). Best J 0.705–0.709 on three
+  seeds (INDI 0.703), slightly worse with more training and with the larger correction (0.73).
+  In the benchmark the best checkpoint (`ppo_res`, practically zero correction) flies like INDI
+  and fails the 100 ms motor-lag course on all 15 flights (INDI 5 / 15). INDI already estimates
+  the missing force online, which is what a learned residual usually supplies. With 2 m/s² and
+  std 0.37 the exploration noise (~0.7 m/s²) is larger than the INDI command for a 1 cm error,
+  and J got worse (0.85).
 
-Running: a domain-randomisation variant (mass, wind, motor lag) and two ablations of the late
-instability (learning rate 1e-4; action-change penalty 0.3 instead of 0.1).
+Other single-seed runs (best validation J, steps):
+
+| Run | Change | best J |
+|---|---|---|
+| `lr1e-4` | learning rate 1e-4 instead of 3e-4 | 1.53 (0.4 M) |
+| `wdact03` | action-change penalty 0.3 instead of 0.1 | 1.52 (1.8 M) |
+| `dr` | domain randomisation (mass 0.8–1.3, wind up to 0.09 N, motor lag 20–60 ms), 1 M | 2.08 (0.3 M) |
+| `r3filtstd1` | R3 reward + 40 ms action filter | 1.74 (0.2 M) |
+| `jfiltstd1` s0 / s1 / s2 | J reward + 40 ms action filter | 1.84 / 1.90 / 1.64 (0.8 M) |
+| `jnofilt` | J reward without filter | 2.01 (0.2 M) |
+| `jkl` / `jkllin` (s2) | J reward + filter + `target_kl` 0.02 (/ + linear LR decay) | 1.72 / 1.72 (0.4 M) |
+
+The two best ablations (1.52, 1.53) lie within the spread of the three final seeds (1.62–1.83),
+so the benchmark keeps `ppo` = `final_s0`. Not tried: an integral-error observation, an entropy
+bonus or a lower bound on the action std, and training the residual by backpropagating through
+the differentiable `phys+mlp` surrogate instead of RL. Gate racing without a given path (A2) is
+the task where RL has a real advantage over a planner plus controller; R3 is its baseline.
 
 ## R4 – MPPI with the learned surrogate
 
