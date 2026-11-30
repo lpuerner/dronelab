@@ -35,7 +35,7 @@ def _make_env(rank: int, randomize: bool, stream: int, hp: dict):
         from dronelab.autonomy.gate_env import GateEnv
 
         return GateEnv(rank=rank, stream=stream, randomize=randomize,
-                       gate_noise=hp.get("gate_noise", 0.0))
+                       gate_noise=hp.get("gate_noise", 0.0), history=hp.get("history", 0))
     from dronelab.control.rl_env import W_DACT, TrackingEnv
 
     return TrackingEnv(rank=rank, randomize=randomize, stream=stream,
@@ -51,7 +51,8 @@ def _lr(hp: dict):
 
 
 def _hp(cfg: dict, variant: dict) -> dict:
-    return {**cfg["base"], **{k: v for k, v in variant.items() if k not in ("name", "seed")}}
+    return {**cfg["base"], **{k: v for k, v in variant.items()
+                              if k not in ("name", "seed", "randomize")}}
 
 
 def train(cfg: dict, run: str, hp: dict, steps: int, seed: int, randomize: bool) -> dict:
@@ -120,7 +121,8 @@ def validate(out: Path, hp: dict) -> dict:
     from dronelab.core.eval.parallel import EpisodePool
 
     gains = {"model": str(out / "model.zip"), "vecnormalize": str(out / "vecnormalize.pkl"),
-             "action_tau": hp.get("action_tau", 0.0), "residual": hp.get("residual", 0.0)}
+             "action_tau": hp.get("action_tau", 0.0), "residual": hp.get("residual", 0.0),
+             "history": hp.get("history", 0)}
     if hp.get("env") == "gates":
         from dronelab.autonomy.race import race_score, validation_specs
 
@@ -151,7 +153,7 @@ def main() -> None:
     if args.stage == "smoke":
         v = next((v for v in cfg["ablation"] if v["name"] == args.variant), {})
         name = f"smoke_{args.steps}" + (f"_{args.variant}" if args.variant else "")
-        info = train(cfg, name, _hp(cfg, v), args.steps, 0, False)
+        info = train(cfg, name, _hp(cfg, v), args.steps, 0, bool(v.get("randomize", False)))
         print(json.dumps(info, indent=2))
         return
     search = []
@@ -178,7 +180,7 @@ def main() -> None:
         for v in cfg["ablation"]:
             s = v.get("seed", 0)
             train(cfg, f"{cfg.get('prefix', 'abl_')}{v['name']}_s{s}", _hp({"base": best["hp"]}, v),
-                  cfg["steps_ablation"], s, False)
+                  cfg["steps_ablation"], s, bool(v.get("randomize", False)))
 
 
 if __name__ == "__main__":

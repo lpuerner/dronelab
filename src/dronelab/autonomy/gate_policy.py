@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from dronelab.autonomy.gate_env import gate_observation
+from dronelab.autonomy.gate_env import History, gate_observation
 from dronelab.control.rl_policy import PPOController
 from dronelab.core.backends.base import DroneState
 from dronelab.core.controller import Reference
@@ -19,8 +19,13 @@ from dronelab.core.tasks.gates import GateTracker
 class PPOGateController(PPOController):
     name = "ppo_gates"
 
+    def __init__(self, params, ctrl_dt: float, gains: dict):
+        self.hist = History(int((gains or {}).get("history", 0)))  # before super() calls reset
+        super().__init__(params, ctrl_dt, gains)
+
     def reset(self) -> None:
         super().reset()
+        self.hist.reset()
         self.tracker, self.p_prev = None, None
 
     def set_course(self, course) -> None:
@@ -33,7 +38,8 @@ class PPOGateController(PPOController):
         if self.p_prev is not None:
             self.tracker.update(self.p_prev, state.pos, (self.k - 1) * self.dt, self.dt)
         self.p_prev = np.array(state.pos, float)
-        obs = gate_observation(state, self.course.gates, self.tracker.next, self.act_map.a_f)
+        obs = self.hist(gate_observation(state, self.course.gates, self.tracker.next,
+                                         self.act_map.a_f))
         obs = np.clip((obs - self.mean) / self.std, -self.clip, self.clip)
         a, _ = self.model.predict(obs.astype(np.float32), deterministic=True)
         self.last_action = np.clip(a, -1.0, 1.0).astype(np.float32)

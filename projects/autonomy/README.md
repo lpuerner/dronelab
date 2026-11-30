@@ -29,7 +29,7 @@ compares them on unseen test courses under disturbances. A3, an MPPI with a gate
 ```bash
 python projects/autonomy/scripts/a1_sweep.py --processes 2              # A1 / A1+ budget sweep
 python projects/control/scripts/train_rl.py --config projects/autonomy/configs/a2.yaml --stage ablation
-python projects/autonomy/scripts/eval_a2_checkpoints.py --runs a2_s0 a2_s1 a2noise_s0
+python projects/autonomy/scripts/eval_a2_checkpoints.py --runs a2_s0 a2_s1 a2noise_s0 a2dr_s0 a2drhist_s0
 python projects/autonomy/scripts/a4_benchmark.py --processes 2          # results/a4.csv (~1 h)
 python projects/autonomy/scripts/a4_analyze.py                          # results/a4/
 ```
@@ -65,6 +65,11 @@ through the tuned PID rate loop, `target_kl` 0.02 against the late collapse seen
   gate centres move per episode by N(0, 3 cm²) per axis, collisions use the real gates),
   2 M steps each, 2.1 h (4.1 CPU-h) per run. Every 100 k steps a checkpoint was flown on the 40
   validation courses.
+- **Disturbance ablations (one seed each, 2 M steps):** `a2dr` trains with domain randomisation
+  (per episode: mass × 0.8–1.3, wind 0–0.09 N in a random direction, motor lag 20–60 ms);
+  `a2drhist` adds the body velocity and action of the last 4 control steps to the observation
+  (69 values), so the policy can infer the disturbance from how the drone answered its commands.
+  Checkpoints are still selected on the nominal validation courses, as for the other runs.
 
 ![validation race score over training](results/rl/a2/race_over_steps.png)
 
@@ -79,8 +84,14 @@ through the tuned PID rate loop, `target_kl` 0.02 against the late collapse seen
   reward curve therefore only shows *whether* the policy gets through, not how fast.
 - The two seeds differ by 0.26 s in their best lap time, more than the gap to A1; two seeds give
   only a rough idea of the seed spread.
+- **Domain randomisation without history does not learn the task in 2 M steps.** `a2dr` stays
+  at 0 % validation success up to 1.5 M steps and reaches 12 % at 2 M (still rising). With the
+  history, `a2drhist` reaches 100 % at 1.7 M steps, but slower (4.8–5.0 s). Without history the
+  policy cannot tell a wind-free episode from a windy one and has to find one action for all;
+  with it, the disturbance becomes observable. We did not train `a2dr` longer.
 - Selected: `ppo_gates` = seed 1 at 1.8 M steps (98 %, 3.57 s); `ppo_gates_a2noise` = 2.0 M
-  steps (100 %, 4.02 s).
+  steps (100 %, 4.02 s); `ppo_gates_a2dr` = 2.0 M (12 %, 4.95 s, not converged);
+  `ppo_gates_a2drhist` = 2.0 M (98 %, 4.79 s).
 
 On the validation courses the best A2 checkpoints lie slightly left of the A1 trade-off curve
 (faster at the same success), most others and the gate-noise policy to the right (slower):
@@ -92,21 +103,23 @@ On the validation courses the best A2 checkpoints lie slightly left of the A1 tr
 Success / median lap time of the successful flights [s], 20 test courses per cell
 (`results/a4/report.md`):
 
-| scenario | A1 + INDI | A1 + LQI | A1+ + INDI | A2 (PPO) | A2, gate-noise training |
-|---|---:|---:|---:|---:|---:|
-| nominal | 100 % / 3.75 | 100 % / 3.84 | 100 % / 3.65 | 90 % / 3.26 | 100 % / 3.88 |
-| mass +20 % | 100 % / 3.74 | 65 % / 3.86 | 100 % / 3.64 | 80 % / 3.77 | 80 % / 3.98 |
-| wind 0.06 N | 80 % / 3.72 | 95 % / 3.84 | 100 % / 3.65 | 35 % / 3.40 | 10 % / 3.90 |
-| gusts 0.02 N | 90 % / 3.75 | 95 % / 3.85 | 100 % / 3.65 | 75 % / 3.54 | 75 % / 3.91 |
-| motor lag 50 ms | 80 % / 3.72 | 45 % / 3.75 | 20 % / 3.05 | 80 % / 3.31 | 95 % / 3.82 |
-| motor lag 100 ms | 0 % | 0 % | 0 % | 15 % / 4.07 | **75 %** / 4.36 |
-| sensor noise mid | 100 % / 3.75 | 100 % / 3.84 | 100 % / 3.65 | 90 % / 3.27 | 100 % / 3.89 |
-| combo_mid | 60 % / 3.37 | 70 % / 3.68 | 100 % / 3.65 | 30 % / 3.54 | 10 % / 4.37 |
-| map error 3 cm | 95 % / 3.78 | 100 % / 3.85 | – | 90 % / 3.26 | 100 % / 3.87 |
-| map error 10 cm | 30 % / 3.18 | 75 % / 3.78 | – | 40 % / 3.27 | 60 % / 3.96 |
+| scenario | A1 + INDI | A1 + LQI | A1+ + INDI | A2 (PPO) | A2, gate-noise training | A2, DR | A2, DR + history |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| nominal | 100 % / 3.75 | 100 % / 3.84 | 100 % / 3.65 | 90 % / 3.26 | 100 % / 3.88 | 5 % / 3.50 | 95 % / 4.25 |
+| mass +20 % | 100 % / 3.74 | 65 % / 3.86 | 100 % / 3.64 | 80 % / 3.77 | 80 % / 3.98 | 15 % / 6.58 | **100 %** / 4.69 |
+| wind 0.06 N | 80 % / 3.72 | 95 % / 3.84 | 100 % / 3.65 | 35 % / 3.40 | 10 % / 3.90 | 0 % | 55 % / 4.30 |
+| gusts 0.02 N | 90 % / 3.75 | 95 % / 3.85 | 100 % / 3.65 | 75 % / 3.54 | 75 % / 3.91 | 15 % / 6.06 | 85 % / 4.45 |
+| motor lag 50 ms | 80 % / 3.72 | 45 % / 3.75 | 20 % / 3.05 | 80 % / 3.31 | 95 % / 3.82 | 10 % / 4.58 | **100 %** / 4.32 |
+| motor lag 100 ms | 0 % | 0 % | 0 % | 15 % / 4.07 | **75 %** / 4.36 | 15 % / 6.06 | 45 % / 3.89 |
+| sensor noise mid | 100 % / 3.75 | 100 % / 3.84 | 100 % / 3.65 | 90 % / 3.27 | 100 % / 3.89 | 5 % / 3.54 | 90 % / 4.32 |
+| combo_mid | 60 % / 3.37 | 70 % / 3.68 | 100 % / 3.65 | 30 % / 3.54 | 10 % / 4.37 | 10 % / 4.29 | 50 % / 4.35 |
+| map error 3 cm | 95 % / 3.78 | 100 % / 3.85 | – | 90 % / 3.26 | 100 % / 3.87 | 10 % / 4.90 | 95 % / 4.24 |
+| map error 10 cm | 30 % / 3.18 | 75 % / 3.78 | – | 40 % / 3.27 | 60 % / 3.96 | 5 % / 3.81 | 50 % / 4.47 |
 
 Lap times of cells with low success are medians over the few courses that were flown and are
 not comparable between columns (easier courses survive).
+
+![success per scenario](results/a4/success_heatmap.png)
 
 ![success and lap time per scenario](results/a4/scenarios.png)
 
@@ -125,6 +138,8 @@ not comparable between columns (easier courses survive).
 | A1+ + INDI | planning 3.6 s per course | 0.46 |
 | A2 (PPO) | training 4.1 CPU-h per run (3 runs: 12.4 CPU-h) | 2.02 |
 | A2, gate-noise training | training 4.2 CPU-h | 2.31 |
+| A2, DR training | training 3.8 CPU-h | 1.85 |
+| A2, DR + history | training 4.2 CPU-h | 2.16 |
 
 Offline for A1 without the budget sweep (240 validation flights per controller and variant);
 online = controller only, on one core of the i5-7300U.
@@ -151,6 +166,13 @@ What we found:
   wind.** It is 0.39 s slower than the exact-gate policy on every course (18 / 18, p_Holm
   < 0.001) and 0.22 s slower than A1 + INDI (p_Holm 0.07); with a 10 cm map error it finishes 60 %
   (exact-gate policy 40 %, A1 + INDI 30 %, A1 + LQI 75 %). Under wind it is the worst candidate.
+- **Domain randomisation with history makes A2 the most robust policy, at the cost of ~1 s per
+  lap.** `a2drhist` finishes 100 % with extra mass and 50 ms motor lag, 85 % under gusts and
+  55 % / 50 % under wind / `combo_mid` (exact-gate A2: 35 % / 30 %), and is 1.0 s slower than
+  A1 + INDI and 1.07 s slower than A2 on every nominal course flown by both (19 / 19 and
+  17 / 17, p_Holm < 0.001). It does not reach the planner under wind or `combo_mid` (A1+ + INDI
+  100 %). `a2dr` (DR without history) fails almost everywhere, mostly on the gate frames, in
+  line with its validation score.
 - **Clearance:** A1+ crosses the gates 7–11 cm from the edge, as its optimiser is allowed to; A1
   13.7 / 17.4 cm (INDI / LQI), A2 15 / 16 cm in the median. A 10 cm map error is therefore
   enough to make A1 + INDI hit the frame on 70 % of the courses: the plan goes through the wrong
@@ -164,8 +186,10 @@ What we found:
 - 20 test courses per cell and one course family; A2 differences of 0.1–0.2 s are within the
   spread of two training seeds. A1's budget and A2's checkpoint were chosen on nominal
   validation flights only.
-- A2 was trained only in the nominal world and with exact gates (except the gate-noise
-  ablation); domain randomisation (as tried in R3) was not repeated here.
+- The ablations (gate noise, DR, DR + history) have one seed each; `a2dr` did not converge in
+  2 M steps and was not trained longer, so its result says "harder to learn", not "useless".
+  The DR runs were selected on nominal validation flights, which favours fast over robust
+  checkpoints.
 - The map-error test moves the gate centres only, not their orientation; A1+ was not flown with
   it because its crossing points are optimised and cached on the true geometry.
 - A2 runs 2 M steps; the lap time was still falling on one seed, so longer training could make

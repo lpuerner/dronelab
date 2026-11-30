@@ -106,3 +106,20 @@ def test_seen_course_moves_gates_and_path():
     for g in s.gates:  # the re-drawn spline passes through the moved centres
         assert np.linalg.norm(s.path.pos - g.center, axis=1).min() < 0.01
     assert seen_course(c, 0.1, 1000).gates[0].center == pytest.approx(s.gates[0].center)
+
+
+def test_history_observation_matches_wrapper():
+    """Env and benchmark wrapper build the same history; it holds the previous steps."""
+    from dronelab.autonomy.gate_env import HIST_FEATURES, History
+
+    h = History(2)
+    o1, o2 = np.arange(41, dtype=np.float32), np.arange(41, dtype=np.float32) + 100
+    a = h(o1)
+    assert a.shape == (41 + 2 * HIST_FEATURES,) and not a[41:].any()
+    b = h(o2)
+    assert b[41:48] == pytest.approx(np.r_[o1[24:27], o1[-4:]]) and not b[48:].any()
+    env = GateEnv(history=4)
+    obs, _ = env.reset()
+    assert obs.shape == env.observation_space.shape == (41 + 4 * HIST_FEATURES,)
+    obs, *_ = env.step(np.zeros(4, np.float32))
+    assert obs[41:48].any() and not obs[48:].any()

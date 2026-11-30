@@ -34,6 +34,11 @@ def _ckpt(root: Path, n: int) -> tuple[Path, Path]:
     return root / f"model_{n}_steps.zip", root / f"model_vecnormalize_{n}_steps.pkl"
 
 
+def _history(cfg: dict, run: str) -> int:
+    info = Path(cfg["out"]) / run / "info.json"
+    return json.loads(info.read_text())["hp"].get("history", 0) if info.exists() else 0
+
+
 def evaluate(cfg: dict, runs: list[str], every: int, table: Path) -> None:
     done = set()
     if table.exists():
@@ -50,8 +55,8 @@ def evaluate(cfg: dict, runs: list[str], every: int, table: Path) -> None:
                     continue
                 m, vn = _ckpt(root, n)
                 tic = time.time()
-                s = race_score(pool.map(validation_specs(
-                    "ppo_gates", {"model": str(m), "vecnormalize": str(vn)})))
+                s = race_score(pool.map(validation_specs("ppo_gates", {
+                    "model": str(m), "vecnormalize": str(vn), "history": _history(cfg, run)})))
                 w.writerow({"run": run, "steps": n, **{k: s[k] for k in FIELDS[2:6]},
                             "eval_s": time.time() - tic})
                 f.flush()
@@ -90,7 +95,7 @@ def select(cfg: dict, rows: list[dict]) -> None:
         (d / "best_params.yaml").write_text(yaml.safe_dump({
             "model": (out / run / "best_model.zip").as_posix(),
             "vecnormalize": (out / run / "best_vecnormalize.pkl").as_posix(),
-            "run": run, **best[run]}))
+            "history": _history(cfg, run), "run": run, **best[run]}))
         print(f"{name} <- {run} @ {best[run]['steps']}", flush=True)
 
 

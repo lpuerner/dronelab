@@ -9,9 +9,12 @@ candidates:
   indi_a1plus: {controller: indi, variant: a1plus}
   ppo_gates: {controller: ppo_gates}
   ppo_gates_a2noise: {controller: ppo_gates, params: ppo_gates_a2noise}
+  ppo_gates_a2dr: {controller: ppo_gates, params: ppo_gates_a2dr}
+  ppo_gates_a2drhist: {controller: ppo_gates, params: ppo_gates_a2drhist}
 scenarios: [nominal, mass_1.2, wind_0.06, gust_0.02, motor_0.05, motor_0.1, noise_mid, combo_mid]
 # map error: the controller gets gates moved by N(0, std^2) per axis, collisions use the real
 # ones. Not for A1+ (its crossing points are optimised and cached on the true geometry).
 gate_noise: [0.03, 0.10]
-gate_noise_candidates: [indi_a1, lqi_a1, ppo_gates, ppo_gates_a2noise]
+gate_noise_candidates: [indi_a1, lqi_a1, ppo_gates, ppo_gates_a2noise, ppo_gates_a2dr,
+                        ppo_gates_a2drhist]
 log_nominal: data/flights/a4   # flight logs of the nominal flights (for the path plots)

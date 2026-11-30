@@ -31,17 +31,22 @@ from dronelab.core.tasks.courses import make_course  # noqa: E402
 RES = Path("projects/autonomy/results")
 OUT = RES / "a4"
 CONFIG = "projects/autonomy/configs/a4.yaml"
-CANDS = ["indi_a1", "lqi_a1", "indi_a1plus", "ppo_gates", "ppo_gates_a2noise"]
+CANDS = ["indi_a1", "lqi_a1", "indi_a1plus", "ppo_gates", "ppo_gates_a2noise", "ppo_gates_a2dr",
+         "ppo_gates_a2drhist"]
 COLORS = {"indi_a1": "#8a4fd1", "lqi_a1": "#eda100", "indi_a1plus": "#c9a7f0",
-          "ppo_gates": "#0e9aa7", "ppo_gates_a2noise": "#d6336c"}
+          "ppo_gates": "#0e9aa7", "ppo_gates_a2noise": "#d6336c", "ppo_gates_a2dr": "#9a9890",
+          "ppo_gates_a2drhist": "#2f8f3a"}
 LABELS = {"indi_a1": "A1 + INDI", "lqi_a1": "A1 + LQI", "indi_a1plus": "A1+ + INDI",
-          "ppo_gates": "A2 (PPO)", "ppo_gates_a2noise": "A2, gate-noise training"}
+          "ppo_gates": "A2 (PPO)", "ppo_gates_a2noise": "A2, gate-noise training",
+          "ppo_gates_a2dr": "A2, DR training", "ppo_gates_a2drhist": "A2, DR + history"}
 MARKERS = {"indi_a1": "v", "lqi_a1": "D", "indi_a1plus": "<", "ppo_gates": "*",
-           "ppo_gates_a2noise": "P"}
+           "ppo_gates_a2noise": "P", "ppo_gates_a2dr": "X", "ppo_gates_a2drhist": "s"}
 INK, MUTED, GRID = "#1f1f1e", "#6b6a66", "#e4e3df"
-# paired comparisons on the nominal test courses: (A2 variant, reference)
+# paired comparisons on the nominal test courses: (A2 variant, reference); A2dr is left out
+# (one successful nominal flight)
 PAIRS = [("ppo_gates", "indi_a1"), ("ppo_gates", "lqi_a1"), ("ppo_gates", "indi_a1plus"),
-         ("ppo_gates_a2noise", "indi_a1"), ("ppo_gates_a2noise", "ppo_gates")]
+         ("ppo_gates_a2noise", "indi_a1"), ("ppo_gates_a2noise", "ppo_gates"),
+         ("ppo_gates_a2drhist", "indi_a1"), ("ppo_gates_a2drhist", "ppo_gates")]
 PLOT_SEED = 1000
 
 
@@ -77,7 +82,7 @@ def plot_scenarios(rows, scens, path):
     fig, (a1, a2) = plt.subplots(2, 1, figsize=(10, 6.4), sharex=True)
     x = np.arange(len(scens))
     for i, c in enumerate(CANDS):
-        dx = (i - 2) * 0.12
+        dx = (i - (len(CANDS) - 1) / 2) * 0.1
         s = [score([r for r in rows if r["candidate"] == c and r["scenario"] == sc])
              for sc in scens]
         kw = {"color": COLORS[c], "marker": MARKERS[c], "ms": 6, "ls": "none",
@@ -91,7 +96,7 @@ def plot_scenarios(rows, scens, path):
     style(a2, "", "lap time of successful flights [s]")
     a1.set_ylim(-5, 105)
     a2.set_xticks(x, scens, rotation=25, ha="right")
-    a1.legend(frameon=False, fontsize=8, ncol=5, loc="lower left", bbox_to_anchor=(0, 1.0))
+    a1.legend(frameon=False, fontsize=8, ncol=4, loc="lower left", bbox_to_anchor=(0, 1.0))
     fig.tight_layout()
     save_captioned(fig, path, "A4: success and lap time per scenario (test courses)",
                    "Test: 20 gates courses (seeds 1000-1019) per scenario, real world, gate "
@@ -99,6 +104,29 @@ def plot_scenarios(rows, scens, path):
                    "median and interquartile range of the successful flights. gate_noise_x: the "
                    "controller gets gate positions with an error of std x m per axis, collisions "
                    "use the real gates (A1+ not flown there).")
+    plt.close(fig)
+
+
+def plot_heatmap(rows, scens, path):
+    """Success per scenario and candidate as one table-like figure."""
+    m = 100 * np.array([[score([r for r in rows if r["candidate"] == c and r["scenario"] == sc])[
+        "success"] for c in CANDS] for sc in scens])  # empty cell -> nan
+    fig, ax = plt.subplots(figsize=(9, 5.2))
+    ax.imshow(m, cmap="RdYlGn", vmin=0, vmax=100, aspect="auto")
+    for (i, j), v in np.ndenumerate(m):
+        ax.text(j, i, "–" if np.isnan(v) else f"{v:.0f}", ha="center", va="center", fontsize=8,
+                color="white" if v < 20 or v > 85 else INK)
+    ax.set_xticks(range(len(CANDS)), [LABELS[c] for c in CANDS], rotation=25, ha="right",
+                  fontsize=8)
+    ax.set_yticks(range(len(scens)), scens, fontsize=8)
+    ax.tick_params(length=0, colors=MUTED)
+    for s in ax.spines.values():
+        s.set_visible(False)
+    fig.tight_layout()
+    save_captioned(fig, path, "A4: success [%] per scenario (test courses)",
+                   "Share of the 20 test courses flown through all gates in order without a "
+                   "crash, real world, gate frames are obstacles. – = not flown (A1+ crossing "
+                   "points are optimised on the true gates).")
     plt.close(fig)
 
 
@@ -202,7 +230,8 @@ def plot_tradeoff(path):
             ax.annotate(f"{f:g}", (lap, sr), fontsize=6.5, color=MUTED,
                         xytext=(3, 3), textcoords="offset points")
     ck = list(csv.DictReader((RES / "rl" / "a2" / "checkpoints.csv").open()))
-    for c, prefix in (("ppo_gates", "a2_s"), ("ppo_gates_a2noise", "a2noise_s")):
+    for c, prefix in (("ppo_gates", "a2_s"), ("ppo_gates_a2noise", "a2noise_s"),
+                      ("ppo_gates_a2dr", "a2dr_s"), ("ppo_gates_a2drhist", "a2drhist_s")):
         rr = [r for r in ck if r["run"].startswith(prefix) and int(r["steps"]) >= 1_000_000]
         ax.scatter([float(r["lap_median"]) for r in rr], [100 * float(r["success"]) for r in rr],
                    s=18, color=COLORS[c], alpha=0.7, edgecolor="none",
@@ -214,8 +243,8 @@ def plot_tradeoff(path):
     save_captioned(fig, path, "Lap time vs. success on the validation courses",
                    "40 validation gates courses (seeds 100-139), nominal. A1 / A1+: one point "
                    "per acceleration budget (label on A1 + INDI: fraction of g, 0.3-0.8). "
-                   "A2: every checkpoint from 1 M steps on (two seeds; gate-noise variant one "
-                   "seed). Dashed: the 95 % success the selection rule demands.")
+                   "A2: every checkpoint from 1 M steps on (two seeds; the variants one seed "
+                   "each). Dashed: the 95 % success the selection rule demands.")
     plt.close(fig)
 
 
@@ -238,7 +267,7 @@ def paired(rows, scen="nominal"):
 
 
 def plot_paired(res, path):
-    fig, ax = plt.subplots(figsize=(8, 3.4))
+    fig, ax = plt.subplots(figsize=(10, 3.6))
     for i, o in enumerate(res):
         jit = np.random.default_rng(i).uniform(-0.15, 0.15, o["n"])
         ax.scatter(i + jit, o["d"], s=14, color=COLORS[o["a"]], alpha=0.8, edgecolor="none")
@@ -255,7 +284,7 @@ def plot_paired(res, path):
     save_captioned(fig, path, "A4: paired lap-time differences (nominal, test courses)",
                    "Per test course flown successfully by both: lap time of the first minus the "
                    "second (< 0: first is faster); bar = median. Wilcoxon signed-rank test, "
-                   "Holm-corrected over the five comparisons.")
+                   f"Holm-corrected over the {len(res)} comparisons.")
     plt.close(fig)
 
 
@@ -290,6 +319,7 @@ def main() -> None:
     scens = list(cfg["scenarios"]) + [f"gate_noise_{g:g}" for g in cfg["gate_noise"]]
     plot_tradeoff(OUT / "tradeoff_validation.png")
     plot_scenarios(rows, scens, OUT / "scenarios.png")
+    plot_heatmap(rows, scens, OUT / "success_heatmap.png")
     plot_paths(cfg, OUT / "paths.png")
     plot_speed(cfg, OUT / "speed.png")
     plot_clearance(rows, OUT / "clearance.png")

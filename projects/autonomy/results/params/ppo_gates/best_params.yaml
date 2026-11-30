@@ -1,5 +1,6 @@
 J: 3.8885658626194597
 crash_rate: 0.025
+history: 0
 lap_median: 3.5708465980201205
 model: projects/autonomy/results/rl/a2/a2_s1/best_model.zip
 run: a2_s1

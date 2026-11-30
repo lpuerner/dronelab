@@ -1,5 +1,6 @@
 J: 4.001152012296392
 crash_rate: 0.0
+history: 0
 lap_median: 4.01625378856003
 model: projects/autonomy/results/rl/a2/a2noise_s0/best_model.zip
 run: a2noise_s0

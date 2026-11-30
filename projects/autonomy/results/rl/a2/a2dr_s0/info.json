@@ -1,0 +1,30 @@
+{
+  "run": "a2dr_s0",
+  "hp": {
+    "env": "gates",
+    "learning_rate": 0.0003,
+    "n_steps": 2048,
+    "batch_size": 256,
+    "n_epochs": 10,
+    "gamma": 0.99,
+    "gae_lambda": 0.95,
+    "clip_range": 0.2,
+    "ent_coef": 0.0,
+    "net": [
+      128,
+      128
+    ],
+    "log_std_init": -1.0,
+    "target_kl": 0.02
+  },
+  "seed": 0,
+  "randomize": true,
+  "steps": 2000000,
+  "wall_h": 1.898738573723369,
+  "cpu_h": 3.797477147446738,
+  "steps_per_s": 292.5919150976787,
+  "success": 0.175,
+  "lap_median": 4.918215363087563,
+  "crash_rate": 0.7,
+  "J": 11.23572910943049
+}

@@ -40,6 +40,28 @@ OBS_DIM = N_NEXT * 12 + 3 + 6 + 3 + 1 + 4
 W_PROG, GATE_BONUS, CRASH_PENALTY = 10.0, 5.0, 20.0
 W_RATE, W_DACT = 0.002, 0.05
 FINISH_DIST = 1.5  # [m] virtual gate behind the last one (observation only)
+HIST_FEATURES = 7  # per past step: body velocity (3) + action (4)
+
+
+class History:
+    """Optional observation history (A2 ablation): appends the body velocity and action of the
+    last ``n`` control steps, so the policy can see how the drone answered its commands (e.g. a
+    constant wind or extra mass). Call once per control step with the base observation."""
+
+    def __init__(self, n: int = 0):
+        self.n = n
+        self.buf = np.zeros((n, HIST_FEATURES), np.float32)
+
+    def reset(self) -> None:
+        self.buf[:] = 0.0
+
+    def __call__(self, obs: np.ndarray) -> np.ndarray:
+        if not self.n:
+            return obs
+        out = np.concatenate([obs, self.buf.ravel()])
+        self.buf = np.roll(self.buf, 1, axis=0)
+        self.buf[0] = np.concatenate([obs[N_NEXT * 12:N_NEXT * 12 + 3], obs[-4:]])
+        return out
 
 
 def gate_corners(g: Gate) -> np.ndarray:
@@ -63,19 +85,22 @@ def gate_observation(s: DroneState, gates: list[Gate], nxt: int,
 
 class GateEnv(TrackingEnv):
     def __init__(self, rank: int = 0, stream: int = 0, seed0: int = SEED0,
-                 gate_noise: float = 0.0, **kw):
+                 gate_noise: float = 0.0, history: int = 0, **kw):
         """``gate_noise`` (ablation): std [m] of a per-episode offset of every observed gate
-        centre; collisions, passes and the reward use the true gates."""
+        centre; collisions, passes and the reward use the true gates. ``history``: see
+        :class:`History`."""
         super().__init__(rank=rank, stream=stream, seed0=seed0, **kw)
         self.gate_noise = gate_noise
-        self.observation_space = gym.spaces.Box(-np.inf, np.inf, (OBS_DIM,), np.float32)
+        self.hist = History(history)
+        dim = OBS_DIM + HIST_FEATURES * history
+        self.observation_space = gym.spaces.Box(-np.inf, np.inf, (dim,), np.float32)
 
     def _sample_task(self, rng: np.random.Generator) -> None:
         seed = self.seed0 + int(rng.integers(N_SEEDS))
         self.family, self.course, self.t0 = "gates", make_course("gates", SPEED, seed), 0.0
 
     def _obs(self, s: DroneState) -> np.ndarray:
-        return gate_observation(s, self.seen, self.tracker.next, self.act_map.a_f)
+        return self.hist(gate_observation(s, self.seen, self.tracker.next, self.act_map.a_f))
 
     def _dist(self, pos: np.ndarray) -> float:
         g = self.course.gates[min(self.tracker.next, len(self.course.gates) - 1)]
@@ -92,6 +117,7 @@ class GateEnv(TrackingEnv):
                                             InitNoiseConfig(enabled=True))
         self.state = self.be.reset(p0, seed=ep_seed, init_rpy=rpy0, init_vel=v0)
         self.act_map.reset()
+        self.hist.reset()
         self.tracker = GateTracker(list(self.course.gates))
         # own stream: the same courses and starts with and without gate noise
         b = np.random.default_rng([self.seed0, self.stream, self.rank, self.n_episodes, 1]).normal(

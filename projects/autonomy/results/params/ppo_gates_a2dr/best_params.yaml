@@ -1,0 +1,9 @@
+J: 11.578270308237908
+crash_rate: 0.75
+history: 0
+lap_median: 4.945597778236632
+model: projects/autonomy/results/rl/a2/a2dr_s0/best_model.zip
+run: a2dr_s0
+steps: 2000000
+success: 0.125
+vecnormalize: projects/autonomy/results/rl/a2/a2dr_s0/best_vecnormalize.pkl

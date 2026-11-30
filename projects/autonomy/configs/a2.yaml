@@ -25,3 +25,8 @@ ablation:                # runs of the night (name, seed)
   - {name: a2, seed: 1}
   # ablation: observed gate centres offset per episode (std 3 cm), true gates for collisions
   - {name: a2noise, gate_noise: 0.03}
+  # ablation after A4: domain randomisation (mass 0.8-1.3, wind up to 0.09 N, motor lag
+  # 20-60 ms per episode, as R3), without and with the last 4 steps (body velocity + action)
+  # in the observation, so the policy can infer the disturbance from how the drone responds
+  - {name: a2dr, randomize: true}
+  - {name: a2drhist, randomize: true, history: 4}
