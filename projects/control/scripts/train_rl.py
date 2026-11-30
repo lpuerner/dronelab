@@ -16,6 +16,7 @@ protocol; ``info.json`` holds J, wall time and CPU-h. The benchmark parameter se
 from __future__ import annotations
 
 import argparse
+import csv
 import functools
 import json
 import os
@@ -52,7 +53,7 @@ def _lr(hp: dict):
 
 def _hp(cfg: dict, variant: dict) -> dict:
     return {**cfg["base"], **{k: v for k, v in variant.items()
-                              if k not in ("name", "seed", "randomize")}}
+                              if k not in ("name", "seed", "randomize", "steps")}}
 
 
 def train(cfg: dict, run: str, hp: dict, steps: int, seed: int, randomize: bool) -> dict:
@@ -64,7 +65,9 @@ def train(cfg: dict, run: str, hp: dict, steps: int, seed: int, randomize: bool)
 
     out, ckpt = _out(cfg) / run, CKPT / cfg["name"] / run
     if (out / "info.json").exists():
-        return json.loads((out / "info.json").read_text())
+        info = json.loads((out / "info.json").read_text())
+        if info["steps"] >= steps:
+            return info  # done; a larger ``steps`` continues it from its last checkpoint
     out.mkdir(parents=True, exist_ok=True)
     ckpt.mkdir(parents=True, exist_ok=True)
     torch.set_num_threads(1)
@@ -88,6 +91,9 @@ def train(cfg: dict, run: str, hp: dict, steps: int, seed: int, randomize: bool)
             gae_lambda=hp["gae_lambda"], clip_range=hp["clip_range"], ent_coef=hp["ent_coef"],
             use_sde=hp.get("use_sde", False), sde_sample_freq=hp.get("sde_sample_freq", -1),
             policy_kwargs={"net_arch": list(hp["net"]), "log_std_init": hp["log_std_init"]})
+    log = out / "progress.csv"  # SB3's csv logger overwrites it: keep the rows up to the resume
+    old = [r for r in csv.DictReader(log.open())
+           if int(r["time/total_timesteps"]) <= model.num_timesteps] if log.exists() else []
     from stable_baselines3.common.logger import configure
 
     model.set_logger(configure(str(out), ["csv"]))
@@ -103,6 +109,14 @@ def train(cfg: dict, run: str, hp: dict, steps: int, seed: int, randomize: bool)
 
     model.learn(steps - model.num_timesteps, callback=[cb, _Clock()], reset_num_timesteps=False)
     wall = t_prev + time.time() - tic
+    if old:
+        model.logger.close()
+        new = list(csv.DictReader(log.open()))
+        keys = list(dict.fromkeys([*old[0], *(new[0] if new else {})]))
+        with log.open("w", newline="") as f:
+            w = csv.DictWriter(f, keys)
+            w.writeheader()
+            w.writerows(old + new)
     model.save(out / "model.zip")
     venv.save(str(out / "vecnormalize.pkl"))
     venv.close()
@@ -180,7 +194,7 @@ def main() -> None:
         for v in cfg["ablation"]:
             s = v.get("seed", 0)
             train(cfg, f"{cfg.get('prefix', 'abl_')}{v['name']}_s{s}", _hp({"base": best["hp"]}, v),
-                  cfg["steps_ablation"], s, bool(v.get("randomize", False)))
+                  v.get("steps", cfg["steps_ablation"]), s, bool(v.get("randomize", False)))
 
 
 if __name__ == "__main__":

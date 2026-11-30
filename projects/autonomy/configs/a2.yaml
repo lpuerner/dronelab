@@ -29,4 +29,5 @@ ablation:                # runs of the night (name, seed)
   # 20-60 ms per episode, as R3), without and with the last 4 steps (body velocity + action)
   # in the observation, so the policy can infer the disturbance from how the drone responds
   - {name: a2dr, randomize: true}
-  - {name: a2drhist, randomize: true, history: 4}
+  # extended to 6 M steps: reward and lap time were still improving at 2 M
+  - {name: a2drhist, randomize: true, history: 4, steps: 6000000}

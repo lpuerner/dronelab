@@ -45,13 +45,9 @@ def test_curvature_profile():
     assert p._v.max() <= np.sqrt(4.0 / k) + 1e-9
 
 
-# Planner: within the budget, faster with more budget, A1+ not slower than A1.
+# Planner: within the budget, faster with more budget.
 def test_planner():
     c = make_course("gates", 1.0, 100)
     slow, fast = plan_course(c, 0.3), plan_course(c, 0.6)
     assert slow.difficulty["max_acc"] <= 0.3 * 9.8 * 1.02
     assert fast.profile.t_end < slow.profile.t_end < c.profile.t_end
-    plus = plan_course(c, 0.3, optimize=True)
-    assert plus.profile.t_end <= slow.profile.t_end
-    assert plus.difficulty["max_offset"] <= 0.25 - DRONE_RADIUS - 0.05 + 1e-9
-    assert [g.center.tolist() for g in plus.gates] == [g.center.tolist() for g in c.gates]

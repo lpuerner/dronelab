@@ -66,14 +66,16 @@ touching a gate frame is a crash.
 
 | Approach | success nominal | median lap time | success 100 ms motor lag | success wind 0.06 N | offline / online compute |
 |---|---|---|---|---|---|
-| planner + INDI | 100 % | 3.75 s | 0 % | 80 % | 10 ms planning / 0.5 ms |
-| planner (crossing points optimised) + INDI | 100 % | 3.65 s | 0 % | 100 % | 3.6 s planning / 0.5 ms |
+| Planner + INDI | 100 % | 3.75 s | 0 % | 80 % | 10 ms planning / 0.5 ms |
+| Planner + LQI | 100 % | 3.84 s | 0 % | 95 % | 10 ms planning / 0.3 ms |
 | PPO | 90 % | 3.26 s | 15 % | 35 % | 4 CPU-h training / 2 ms |
-| PPO trained with noisy gate positions | 100 % | 3.88 s | 75 % | 10 % | 4 CPU-h training / 2 ms |
-| PPO trained with random mass / wind / motor lag, sees last 4 steps | 95 % | 4.25 s | 45 % | 55 % | 4 CPU-h training / 2 ms |
+| PPO, noisy gates | 100 % | 3.88 s | 75 % | 10 % | 4 CPU-h training / 2 ms |
+| PPO, random disturbances + history | 95 % | 4.25 s | 45 % | 55 % | 4 CPU-h training / 2 ms |
 
 - Without disturbances PPO is not significantly faster than the planner (paired test, 18
   courses) and less reliable.
+- *noisy gates*: trained with noisy gate positions; *random disturbances + history*: trained
+  with random mass, wind and motor lag and sees its last 4 steps.
 - The planner with INDI handles wind and payload better; PPO, like in path following, copes
   better with slow motors.
 - Training PPO with random disturbances only works if it also sees its last few steps (without

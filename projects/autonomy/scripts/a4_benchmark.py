@@ -39,7 +39,7 @@ def build_specs(cfg: dict) -> list[EpisodeSpec]:
             planner = None
         else:
             gains = yaml.safe_load(open(CTRL_GAINS.format(ctrl)))
-            planner = {"acc_frac": a1[ctrl][variant]["acc_frac"], "optimize": variant == "a1plus"}
+            planner = {"acc_frac": a1[ctrl][variant]["acc_frac"]}
         runs = [(SCENARIOS[s], 0.0) for s in cfg["scenarios"]]
         if name in cfg["gate_noise_candidates"]:
             runs += [(SCENARIOS["nominal"], g) for g in cfg["gate_noise"]]

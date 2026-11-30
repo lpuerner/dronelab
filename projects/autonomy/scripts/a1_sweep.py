@@ -1,4 +1,4 @@
-"""A1 / A1+: sweep the acceleration budget of the gate planner on validation seeds (resumable).
+"""A1: sweep the acceleration budget of the gate planner on validation seeds (resumable).
 
     python projects/autonomy/scripts/a1_sweep.py --processes 2
 
@@ -44,14 +44,14 @@ def main() -> None:
     specs = []
     for c in args.controllers:
         gains = yaml.safe_load(open(GAINS.format(c)))
-        for variant in ("a1", "a1plus"):
+        for variant in ("a1",):
             for f in args.acc:
                 for seed in range(*args.seeds):
                     if (c, variant, str(f), str(seed)) in done:
                         continue
                     specs.append(EpisodeSpec(
                         c, "gates", 1.0, seed, gains=gains, gate_frames=True,
-                        planner={"acc_frac": f, "optimize": variant == "a1plus"},
+                        planner={"acc_frac": f},
                         tags={"variant": variant, "acc_frac": f}))
     print(f"{len(specs)} episodes to fly ({len(done)} done)", flush=True)
     new = not path.exists()

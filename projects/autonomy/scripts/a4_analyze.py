@@ -31,20 +31,20 @@ from dronelab.core.tasks.courses import make_course  # noqa: E402
 RES = Path("projects/autonomy/results")
 OUT = RES / "a4"
 CONFIG = "projects/autonomy/configs/a4.yaml"
-CANDS = ["indi_a1", "lqi_a1", "indi_a1plus", "ppo_gates", "ppo_gates_a2noise", "ppo_gates_a2dr",
+CANDS = ["indi_a1", "lqi_a1", "ppo_gates", "ppo_gates_a2noise", "ppo_gates_a2dr",
          "ppo_gates_a2drhist"]
-COLORS = {"indi_a1": "#8a4fd1", "lqi_a1": "#eda100", "indi_a1plus": "#c9a7f0",
+COLORS = {"indi_a1": "#8a4fd1", "lqi_a1": "#eda100",
           "ppo_gates": "#0e9aa7", "ppo_gates_a2noise": "#d6336c", "ppo_gates_a2dr": "#9a9890",
           "ppo_gates_a2drhist": "#2f8f3a"}
-LABELS = {"indi_a1": "A1 + INDI", "lqi_a1": "A1 + LQI", "indi_a1plus": "A1+ + INDI",
-          "ppo_gates": "A2 (PPO)", "ppo_gates_a2noise": "A2, gate-noise training",
-          "ppo_gates_a2dr": "A2, DR training", "ppo_gates_a2drhist": "A2, DR + history"}
-MARKERS = {"indi_a1": "v", "lqi_a1": "D", "indi_a1plus": "<", "ppo_gates": "*",
+LABELS = {"indi_a1": "Planner + INDI", "lqi_a1": "Planner + LQI", "ppo_gates": "PPO",
+          "ppo_gates_a2noise": "PPO, noisy gates", "ppo_gates_a2dr": "PPO, rnd dist",
+          "ppo_gates_a2drhist": "PPO, rnd dist + history"}
+MARKERS = {"indi_a1": "v", "lqi_a1": "D", "ppo_gates": "*",
            "ppo_gates_a2noise": "P", "ppo_gates_a2dr": "X", "ppo_gates_a2drhist": "s"}
 INK, MUTED, GRID = "#1f1f1e", "#6b6a66", "#e4e3df"
 # paired comparisons on the nominal test courses: (A2 variant, reference); A2dr is left out
 # (one successful nominal flight)
-PAIRS = [("ppo_gates", "indi_a1"), ("ppo_gates", "lqi_a1"), ("ppo_gates", "indi_a1plus"),
+PAIRS = [("ppo_gates", "indi_a1"), ("ppo_gates", "lqi_a1"),
          ("ppo_gates_a2noise", "indi_a1"), ("ppo_gates_a2noise", "ppo_gates"),
          ("ppo_gates_a2drhist", "indi_a1"), ("ppo_gates_a2drhist", "ppo_gates")]
 PLOT_SEED = 1000
@@ -103,7 +103,9 @@ def plot_scenarios(rows, scens, path):
                    "frames are obstacles. Success = all gates in order without a crash. Lap time: "
                    "median and interquartile range of the successful flights. gate_noise_x: the "
                    "controller gets gate positions with an error of std x m per axis, collisions "
-                   "use the real gates (A1+ not flown there).")
+                   "use the real gates. Planner = spline through the gates with a "
+                   "curvature-limited speed profile (A1); PPO = learned policy that sees the next "
+                   "two gates (A2); rnd dist = trained with random mass, wind and motor lag.")
     plt.close(fig)
 
 
@@ -125,8 +127,8 @@ def plot_heatmap(rows, scens, path):
     fig.tight_layout()
     save_captioned(fig, path, "A4: success [%] per scenario (test courses)",
                    "Share of the 20 test courses flown through all gates in order without a "
-                   "crash, real world, gate frames are obstacles. – = not flown (A1+ crossing "
-                   "points are optimised on the true gates).")
+                   "crash, real world, gate frames are obstacles. rnd dist = trained with random "
+                   "mass, wind and motor lag; history = sees its last 4 steps.")
     plt.close(fig)
 
 
@@ -169,8 +171,8 @@ def plot_paths(cfg, path):
         fig.colorbar(sc, ax=axes, fraction=0.025, pad=0.01, label="speed [m/s]")
     save_captioned(fig, path, f"A4: flown paths on test course {PLOT_SEED} (nominal)",
                    "Left: top view, right: side view; black bars = gate openings (0.5 m), "
-                   "colour = speed, red cross = crash. A1 / A1+ fly a planned spline, A2 sees "
-                   "only the next two gates.")
+                   "colour = speed, red cross = crash. The planners fly a planned spline, PPO "
+                   "sees only the next two gates.")
     plt.close(fig)
 
 
@@ -214,11 +216,10 @@ def plot_clearance(rows, path):
 
 
 def plot_tradeoff(path):
-    """Validation: A1 budget sweep as curves, A2 checkpoints as points (both seeds 100-139)."""
+    """Validation: planner budget sweep as curves, PPO checkpoints as points (seeds 100-139)."""
     fig, ax = plt.subplots(figsize=(7.5, 4.2))
     sweep = list(csv.DictReader((RES / "a1_sweep.csv").open()))
-    for c, (ctrl, var) in (("indi_a1", ("indi", "a1")), ("lqi_a1", ("lqi", "a1")),
-                           ("indi_a1plus", ("indi", "a1plus"))):
+    for c, (ctrl, var) in (("indi_a1", ("indi", "a1")), ("lqi_a1", ("lqi", "a1"))):
         pts = []
         for f in sorted({float(r["acc_frac"]) for r in sweep}):
             s = score([r for r in sweep if r["controller"] == ctrl and r["variant"] == var
@@ -241,9 +242,9 @@ def plot_tradeoff(path):
     ax.legend(frameon=False, fontsize=7.5, loc="lower right")
     fig.tight_layout()
     save_captioned(fig, path, "Lap time vs. success on the validation courses",
-                   "40 validation gates courses (seeds 100-139), nominal. A1 / A1+: one point "
-                   "per acceleration budget (label on A1 + INDI: fraction of g, 0.3-0.8). "
-                   "A2: every checkpoint from 1 M steps on (two seeds; the variants one seed "
+                   "40 validation gates courses (seeds 100-139), nominal. Planner: one point "
+                   "per acceleration budget (labels on Planner + INDI: fraction of g, 0.3-0.8). "
+                   "PPO: every checkpoint from 1 M steps on (two seeds; the variants one seed "
                    "each). Dashed: the 95 % success the selection rule demands.")
     plt.close(fig)
 
@@ -305,7 +306,7 @@ def compute_table(rows):
             for s in range(1000, 1005):
                 course = make_course("gates", 1.0, s)
                 tic = time.perf_counter()  # process_time ticks in 15.6 ms on Windows
-                plan_course(course, sel[ctrl][var]["acc_frac"], optimize=var == "a1plus")
+                plan_course(course, sel[ctrl][var]["acc_frac"])
                 tt.append(time.perf_counter() - tic)
             off = f"planning {1000 * statistics.median(tt):.1f} ms per course (1 core)"
         lines.append(f"| {LABELS[c]} | {off} | {ms:.2f} |")
