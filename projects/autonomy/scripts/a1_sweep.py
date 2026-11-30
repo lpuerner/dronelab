@@ -17,6 +17,7 @@ from pathlib import Path
 
 import yaml
 
+from dronelab.autonomy.race import MIN_SUCCESS, success
 from dronelab.core.eval.parallel import EpisodePool, EpisodeSpec
 
 GAINS = "projects/control/results/tuning_real/{}/best_params.yaml"
@@ -25,11 +26,6 @@ KEY = ("controller", "variant", "acc_frac", "seed")
 FIELDS = [*KEY, "crashed", "crash_reason", "gates_in_order", "gates_total", "lap_time",
           "gate_clearance_min", "rmse_pos", "smoothness", "ctrl_ms_per_step", "course_max_acc",
           "course_max_tilt_deg", "course_max_thrust_ratio", "course_max_offset"]
-MIN_SUCCESS = 0.95
-
-
-def success(r: dict) -> bool:
-    return float(r["crashed"]) == 0 and float(r["gates_in_order"]) == float(r["gates_total"])
 
 
 def main() -> None:

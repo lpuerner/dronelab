@@ -1,0 +1,31 @@
+{
+  "run": "a2noise_s0",
+  "hp": {
+    "env": "gates",
+    "learning_rate": 0.0003,
+    "n_steps": 2048,
+    "batch_size": 256,
+    "n_epochs": 10,
+    "gamma": 0.99,
+    "gae_lambda": 0.95,
+    "clip_range": 0.2,
+    "ent_coef": 0.0,
+    "net": [
+      128,
+      128
+    ],
+    "log_std_init": -1.0,
+    "target_kl": 0.02,
+    "gate_noise": 0.03
+  },
+  "seed": 0,
+  "randomize": false,
+  "steps": 2000000,
+  "wall_h": 2.083296282026503,
+  "cpu_h": 4.166592564053006,
+  "steps_per_s": 266.67140931828726,
+  "success": 0.95,
+  "lap_median": 4.025241874786327,
+  "crash_rate": 0.05,
+  "J": 4.436499790077774
+}

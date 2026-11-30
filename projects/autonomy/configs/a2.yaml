@@ -1,0 +1,27 @@
+# A2: PPO gate racing without a given path (dronelab.autonomy.gate_env), trained with
+# projects/control/scripts/train_rl.py --config projects/autonomy/configs/a2.yaml --stage ablation
+# and scored with projects/autonomy/scripts/eval_a2_checkpoints.py. No hyperparameter search:
+# the R3 settings, with the KL limit that removed the late collapse in R3.
+name: a2
+out: projects/autonomy/results/rl/a2
+prefix: ""               # run names a2_s0, ... instead of abl_a2_s0
+n_envs: 2
+steps_ablation: 2000000   # 600 k pre-check still rising (80 % success, 4.2 s)
+base:
+  env: gates
+  learning_rate: 3.0e-4
+  n_steps: 2048          # per env -> 4096 samples per update
+  batch_size: 256
+  n_epochs: 10
+  gamma: 0.99
+  gae_lambda: 0.95
+  clip_range: 0.2
+  ent_coef: 0.0
+  net: [128, 128]
+  log_std_init: -1.0     # initial action std 0.37 (0.14 crippled learning in R3)
+  target_kl: 0.02
+ablation:                # runs of the night (name, seed)
+  - {name: a2}
+  - {name: a2, seed: 1}
+  # ablation: observed gate centres offset per episode (std 3 cm), true gates for collisions
+  - {name: a2noise, gate_noise: 0.03}

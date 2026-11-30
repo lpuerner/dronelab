@@ -29,13 +29,18 @@ CKPT = Path("data/rl_checkpoints")
 CKPT_EVERY = 100_000  # [steps]
 
 
-def _make_env(rank: int, randomize: bool, stream: int, w_dact: float | None,
-              objective: str = "r3", action_tau: float = 0.0, residual: float = 0.0):
+def _make_env(rank: int, randomize: bool, stream: int, hp: dict):
+    """R3 tracking environment, or (``env: gates``) the A2 gate-racing environment."""
+    if hp.get("env") == "gates":
+        from dronelab.autonomy.gate_env import GateEnv
+
+        return GateEnv(rank=rank, stream=stream, randomize=randomize,
+                       gate_noise=hp.get("gate_noise", 0.0))
     from dronelab.control.rl_env import W_DACT, TrackingEnv
 
     return TrackingEnv(rank=rank, randomize=randomize, stream=stream,
-                       w_dact=W_DACT if w_dact is None else w_dact, objective=objective,
-                       action_tau=action_tau, residual=residual)
+                       w_dact=hp.get("w_dact", W_DACT), objective=hp.get("objective", "r3"),
+                       action_tau=hp.get("action_tau", 0.0), residual=hp.get("residual", 0.0))
 
 
 def _lr(hp: dict):
@@ -56,18 +61,14 @@ def train(cfg: dict, run: str, hp: dict, steps: int, seed: int, randomize: bool)
     from stable_baselines3.common.callbacks import BaseCallback, CheckpointCallback
     from stable_baselines3.common.vec_env import SubprocVecEnv, VecMonitor, VecNormalize
 
-    out, ckpt = OUT / cfg["name"] / run, CKPT / cfg["name"] / run
+    out, ckpt = _out(cfg) / run, CKPT / cfg["name"] / run
     if (out / "info.json").exists():
         return json.loads((out / "info.json").read_text())
     out.mkdir(parents=True, exist_ok=True)
     ckpt.mkdir(parents=True, exist_ok=True)
     torch.set_num_threads(1)
     n = cfg["n_envs"]
-    venv = VecMonitor(SubprocVecEnv([functools.partial(_make_env, i, randomize, seed,
-                                                       hp.get("w_dact"),
-                                                       hp.get("objective", "r3"),
-                                                       hp.get("action_tau", 0.0),
-                                                       hp.get("residual", 0.0))
+    venv = VecMonitor(SubprocVecEnv([functools.partial(_make_env, i, randomize, seed, hp)
                                      for i in range(n)], start_method="spawn"))
     models = sorted(ckpt.glob("model_*_steps.zip"), key=lambda p: int(p.stem.split("_")[1]))
     t_prev = json.loads((ckpt / "time.json").read_text())["wall_s"] if models else 0.0
@@ -107,21 +108,33 @@ def train(cfg: dict, run: str, hp: dict, steps: int, seed: int, randomize: bool)
     info = {"run": run, "hp": hp, "seed": seed, "randomize": randomize, "steps": steps,
             "wall_h": wall / 3600, "cpu_h": wall / 3600 * n,  # n env workers busy throughout
             "steps_per_s": steps / wall,
-            **validate(out, hp.get("action_tau", 0.0), hp.get("residual", 0.0))}
+            **validate(out, hp)}
     (out / "info.json").write_text(json.dumps(info, indent=2))
     print(f"[{run}] done: J {info['J']:.3f}, {info['steps_per_s']:.0f} steps/s", flush=True)
     return info
 
 
-def validate(out: Path, action_tau: float = 0.0, residual: float = 0.0) -> dict:
-    from dronelab.control.tuning.protocol import objective_value, validation_episodes
+def validate(out: Path, hp: dict) -> dict:
+    """R3: objective J on the tuning protocol's validation episodes; A2 (``env: gates``): the
+    race score on the validation gate courses (``dronelab.autonomy.race``)."""
     from dronelab.core.eval.parallel import EpisodePool
 
     gains = {"model": str(out / "model.zip"), "vecnormalize": str(out / "vecnormalize.pkl"),
-             "action_tau": action_tau, "residual": residual}
+             "action_tau": hp.get("action_tau", 0.0), "residual": hp.get("residual", 0.0)}
+    if hp.get("env") == "gates":
+        from dronelab.autonomy.race import race_score, validation_specs
+
+        with EpisodePool(2) as pool:
+            return race_score(pool.map(validation_specs("ppo_gates", gains)))
+    from dronelab.control.tuning.protocol import objective_value, validation_episodes
+
     with EpisodePool(2) as pool:
         rows = pool.map(validation_episodes("ppo", gains))
     return objective_value(rows)
+
+
+def _out(cfg: dict) -> Path:
+    return Path(cfg.get("out", OUT / cfg["name"]))
 
 
 def main() -> None:
@@ -143,15 +156,18 @@ def main() -> None:
         return
     search = []
     if args.stage != "smoke":
-        for v in cfg["search"]:
-            if args.stage in ("search", "all") or (OUT / cfg["name"] / f"search_{v['name']}"
+        for v in cfg.get("search", []):
+            if args.stage in ("search", "all") or (_out(cfg) / f"search_{v['name']}"
                                                   / "info.json").exists():
                 search.append(train(cfg, f"search_{v['name']}", _hp(cfg, v),
                                     cfg["steps_search"], 0, False))
     if args.stage == "search":
         return
-    best = min(search, key=lambda i: i["J"])
-    print(f"best configuration: {best['run']} (J {best['J']:.3f})", flush=True)
+    if search:
+        best = min(search, key=lambda i: i["J"])
+        print(f"best configuration: {best['run']} (J {best['J']:.3f})", flush=True)
+    else:  # no search stage (A2): the base configuration
+        best = {"hp": cfg["base"]}
     if args.stage in ("final", "all"):
         for s in cfg["seeds_final"]:
             train(cfg, f"final_s{s}", best["hp"], cfg["steps_final"], s, False)
@@ -161,7 +177,7 @@ def main() -> None:
     if args.stage == "ablation":
         for v in cfg["ablation"]:
             s = v.get("seed", 0)
-            train(cfg, f"abl_{v['name']}_s{s}", _hp({"base": best["hp"]}, v),
+            train(cfg, f"{cfg.get('prefix', 'abl_')}{v['name']}_s{s}", _hp({"base": best["hp"]}, v),
                   cfg["steps_ablation"], s, False)
 
 

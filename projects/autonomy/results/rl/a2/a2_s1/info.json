@@ -1,0 +1,30 @@
+{
+  "run": "a2_s1",
+  "hp": {
+    "env": "gates",
+    "learning_rate": 0.0003,
+    "n_steps": 2048,
+    "batch_size": 256,
+    "n_epochs": 10,
+    "gamma": 0.99,
+    "gae_lambda": 0.95,
+    "clip_range": 0.2,
+    "ent_coef": 0.0,
+    "net": [
+      128,
+      128
+    ],
+    "log_std_init": -1.0,
+    "target_kl": 0.02
+  },
+  "seed": 1,
+  "randomize": false,
+  "steps": 2000000,
+  "wall_h": 2.06563607275486,
+  "cpu_h": 4.13127214550972,
+  "steps_per_s": 268.95132346068704,
+  "success": 0.925,
+  "lap_median": 3.501840199334322,
+  "crash_rate": 0.075,
+  "J": 4.219926468503329
+}

@@ -20,7 +20,7 @@ R4 was done before R2 and R3 because it needs the finished surrogate.
 
 | Order | Stage | Content | Budget |
 |---|---|---|---|
-| 1 | A | A2 PPO through the gates (gate-progress reward, smoothness penalty as in J, gate-observation noise, 3 seeds × 1 M, checkpoint chosen by a gate-race score J_A) · A4 benchmark of A1, A1+, A2 | ~3 h training |
+| 1 | A | A2 PPO through the gates (gate-progress reward, corners of the next two gates, exact gate positions as in A1; 3 seeds × 2 M, checkpoint chosen by the A1 rule: fastest with ≥ 95 % success) · A4 benchmark of A1 (INDI, LQI), A1+ (INDI), A2 on test seeds 1000–1019, nominal + 7 scenarios incl. 100 ms motor lag; plots: A2 training curve, lap time vs. success (A1 budget sweep as curve, A2 as points), top and side view of one test course coloured by speed, speed along the path, success / lap time per scenario, clearance to the frame, paired lap-time difference A2 − A1 (Wilcoxon, Holm); table of offline CPU-h and online ms per step | ~7.5 h training |
 | 2 | P | arena generator, A* / RRT*, minimum snap, flight benchmark; afterwards A1 re-flown with minimum snap | not yet estimated |
 | 3 | Z | IMU + UWB sensor model, EKF, surrogate EKF, closed loop | not yet estimated |
 | 4 | V | camera images + dataset, detector, gate pose, gate flight (needs OpenCV) | not yet estimated |

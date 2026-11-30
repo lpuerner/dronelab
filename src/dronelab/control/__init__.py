@@ -40,6 +40,10 @@ def _base(name: str, params, ctrl_dt: float, gains: dict | None) -> Controller:
 
         return INDIController(params, ctrl_dt, gains,
                               acc_window=ACC_WIN if name == "indi_sg" else 0)
+    if name.startswith("ppo_gates"):  # A2 gate racing policy, see dronelab.autonomy
+        from dronelab.autonomy.gate_policy import PPOGateController
+
+        return PPOGateController(params, ctrl_dt, gains)
     if name.startswith("ppo"):  # ppo, ppo_dr, ppo_s1, ...: a trained policy, see rl_policy
         from dronelab.control.rl_policy import PPOController
 
