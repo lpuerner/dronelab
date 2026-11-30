@@ -13,7 +13,7 @@ body drag, thrust loss in axial inflow and a blade-flapping moment. Everything r
 |---|---|---|---|
 | 1 | [Control](projects/control/README.md) | Which controller follows a given path most accurately and robustly? | PID, LQI, INDI, MPPI and PPO benchmarked |
 | 2 | [Surrogate model](projects/surrogate/README.md) | How well does a learned model predict the dynamics outside its training data? | first round done |
-| 3 | Autonomy | How does the drone get through a gate course fastest without a given path? | planner baseline done, RL in progress |
+| 3 | [Autonomy](projects/autonomy/README.md) | How does the drone get through a gate course fastest without a given path? | planner and PPO benchmarked |
 | 4 | Path planning | Is the shortest path around known obstacles also the fastest flight? | planned |
 | 5 | State estimation | How much does flying on an estimated state cost? | planned |
 | 6 | Vision | Can the drone find the gates in camera images and fly through them? | planned |
@@ -59,6 +59,24 @@ ahead (one MPC horizon) to about 0.1 cm in position. That is 2 to 4 times better
 and about 100 times better than the fitted physics alone, which misses the blade-flapping moment [2].
 Neither model can predict unknown wind or payload (about 8 cm error); adding an estimated
 disturbance force lowers that error by a factor of 10 to 100 (offline test).
+
+**Autonomy.** A planner (spline through the gates, speed limited by curvature, flown by INDI or
+LQI) and a PPO policy that sees only the next two gates race through 20 unseen gate courses;
+touching a gate frame is a crash.
+
+| Approach | success nominal | median lap time | success 100 ms motor lag | success wind 0.06 N | offline / online compute |
+|---|---|---|---|---|---|
+| planner + INDI | 100 % | 3.75 s | 0 % | 80 % | 10 ms planning / 0.5 ms |
+| planner (crossing points optimised) + INDI | 100 % | 3.65 s | 0 % | 100 % | 3.6 s planning / 0.5 ms |
+| PPO | 90 % | 3.26 s | 15 % | 35 % | 4 CPU-h training / 2 ms |
+| PPO trained with noisy gate positions | 100 % | 3.88 s | 75 % | 10 % | 4 CPU-h training / 2 ms |
+
+- Without disturbances PPO is not significantly faster than the planner (paired test, 18
+  courses) and less reliable.
+- The planner with INDI handles wind and payload better; PPO, like in path following, copes
+  better with slow motors.
+- The PPO training reward stops rising long before the policy stops getting faster: it barely
+  rewards speed, so checkpoints are chosen on validation flights.
 
 ## Repository layout
 

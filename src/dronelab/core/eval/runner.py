@@ -75,11 +75,14 @@ def run_episode(
     init_noise: InitNoiseConfig | None = None,
     gate_frames: bool = False,
     finish_time: float = 0.5,
+    true_gates: list[Gate] | None = None,
 ) -> Trajectory:
     """Fly ``course`` to its end (or the first crash).
 
     ``gate_frames`` (autonomy): touching a gate frame is a crash, and the episode ends
-    ``finish_time`` after the last gate was passed in order.
+    ``finish_time`` after the last gate was passed in order. ``true_gates`` (A4 map-error
+    test): the controller gets ``course`` with erroneous gates, collisions, passes and the
+    logged gates use these.
     """
     arena = arena or ArenaConfig()
     p0, rpy0, v0 = sample_initial_state(course.start, seed, init_noise)
@@ -93,7 +96,8 @@ def run_episode(
     log: dict[str, list] = {k: [] for k in keys}
     crash = None
     ctrl_time = 0.0
-    tracker = GateTracker(list(course.gates)) if gate_frames else None
+    gates = list(course.gates if true_gates is None else true_gates)
+    tracker = GateTracker(gates) if gate_frames else None
     t_finish = None
     for k in range(n_steps):
         t = k * backend.dt
@@ -139,7 +143,7 @@ def run_episode(
         ang_vel=a["angv"],
         rpm_applied=a["rpm_app"],
         ref_acc=a["ra"],
-        gates=list(course.gates),
+        gates=gates,
         wall_time_per_step=ctrl_time / n,
         meta={
             "family": course.family,

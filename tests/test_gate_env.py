@@ -93,3 +93,16 @@ def test_gate_noise_only_observed():
         assert 0 < max(d) < 0.2 and e.tracker.gates[0] is e.course.gates[0]
     finally:
         e.close()
+
+
+def test_seen_course_moves_gates_and_path():
+    from dronelab.autonomy.race import seen_course
+    from dronelab.core.tasks.courses import make_course
+
+    c = make_course("gates", 1.0, 1000)
+    s = seen_course(c, 0.1, 1000)
+    d = np.array([g.center - t.center for g, t in zip(s.gates, c.gates, strict=True)])
+    assert 0 < np.abs(d).max() < 0.5
+    for g in s.gates:  # the re-drawn spline passes through the moved centres
+        assert np.linalg.norm(s.path.pos - g.center, axis=1).min() < 0.01
+    assert seen_course(c, 0.1, 1000).gates[0].center == pytest.approx(s.gates[0].center)

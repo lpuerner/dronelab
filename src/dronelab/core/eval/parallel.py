@@ -36,6 +36,7 @@ class EpisodeSpec:
     dither: dict | None = None  # excitation on the commands, see dronelab.control.dither
     gate_frames: bool = False  # autonomy: gate frames are obstacles, stop after the last gate
     planner: dict | None = None  # autonomy: re-plan the course, see dronelab.autonomy.planner
+    gate_noise: float = 0.0  # autonomy: std [m] of the gate-position error of the map
 
 
 _BACKENDS: dict = {}
@@ -65,6 +66,11 @@ def run_spec(spec: EpisodeSpec) -> dict:
            "seed": spec.seed, "world": spec.world, "physics": physics,
            "speed_profile": spec.speed_profile, "dither": bool(spec.dither), **spec.tags}
     course = make_course(spec.family, spec.speed, spec.seed, speed_profile=spec.speed_profile)
+    true_gates = None
+    if spec.gate_noise:
+        from dronelab.autonomy.race import seen_course
+
+        true_gates, course = course.gates, seen_course(course, spec.gate_noise, spec.seed)
     if spec.planner:
         from dronelab.autonomy.planner import plan_course
 
@@ -82,7 +88,7 @@ def run_spec(spec: EpisodeSpec) -> dict:
         return row
     noise = InitNoiseConfig(enabled=spec.init_noise)
     traj = run_episode(be, ctrl, course, seed=spec.seed, init_noise=noise,
-                       gate_frames=spec.gate_frames)
+                       gate_frames=spec.gate_frames, true_gates=true_gates)
     row.update(compute_metrics(traj))
     row["crash_reason"] = traj.crash_reason
     if spec.log_path:

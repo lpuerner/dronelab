@@ -9,9 +9,12 @@ counted as the time limit (course duration at 1 m/s).
 from __future__ import annotations
 
 import statistics
+from dataclasses import replace
+
+import numpy as np
 
 from dronelab.core.eval.parallel import EpisodeSpec
-from dronelab.core.tasks.courses import make_course
+from dronelab.core.tasks.courses import Course, CourseLimits, _Path, _SpeedProfile, make_course
 
 VAL_SEEDS = range(100, 140)
 SPEED = 1.0  # course geometry of the 1 m/s course
@@ -48,3 +51,15 @@ def better(a: dict, b: dict | None) -> bool:
     if qa:
         return a["lap_median"] < b["lap_median"]
     return (a["success"], -a["J"]) > (b["success"], -b["J"])
+
+
+def seen_course(course: Course, std: float, seed: int) -> Course:
+    """The course as a map with erroneous gate positions (per gate N(0, std^2) per axis, drawn
+    from (seed, 4711), so every controller gets the same map): gates moved, the spline re-drawn
+    through the moved centres with the 1 m/s profile. Fly it with ``true_gates`` = the real ones.
+    """
+    d = np.random.default_rng([seed, 4711]).normal(0.0, std, (len(course.gates), 3))
+    gates = [replace(g, center=g.center + e) for g, e in zip(course.gates, d, strict=True)]
+    path = _Path(np.vstack([course.path.pos[0], [g.center for g in gates], course.path.pos[-1]]))
+    return replace(course, gates=gates, path=path,
+                   profile=_SpeedProfile(path.length, course.speed, CourseLimits().ramp_acc))
