@@ -31,7 +31,13 @@ CKPT_EVERY = 100_000  # [steps]
 
 
 def _make_env(rank: int, randomize: bool, stream: int, hp: dict):
-    """R3 tracking environment, or (``env: gates``) the A2 gate-racing environment."""
+    """R3 tracking environment, (``env: gates``) the A2 gate-racing environment or
+    (``env: forest``) the bar-forest environment of the planning subproject."""
+    if hp.get("env") == "forest":
+        from dronelab.planning.forest_env import ForestEnv
+
+        return ForestEnv(rank=rank, stream=stream, randomize=randomize, rays=hp.get("rays"),
+                         history=hp.get("history", 0), w_near=hp.get("w_near", 0.0))
     if hp.get("env") == "gates":
         from dronelab.autonomy.gate_env import GateEnv
 
@@ -131,12 +137,18 @@ def train(cfg: dict, run: str, hp: dict, steps: int, seed: int, randomize: bool)
 
 def validate(out: Path, hp: dict) -> dict:
     """R3: objective J on the tuning protocol's validation episodes; A2 (``env: gates``): the
-    race score on the validation gate courses (``dronelab.autonomy.race``)."""
+    race score on the validation gate courses (``dronelab.autonomy.race``); ``env: forest``:
+    the same score on the P validation maps (``dronelab.planning.forest_env``)."""
     from dronelab.core.eval.parallel import EpisodePool
 
     gains = {"model": str(out / "model.zip"), "vecnormalize": str(out / "vecnormalize.pkl"),
              "action_tau": hp.get("action_tau", 0.0), "residual": hp.get("residual", 0.0),
-             "history": hp.get("history", 0)}
+             "history": hp.get("history", 0), "rays": hp.get("rays")}
+    if hp.get("env") == "forest":
+        from dronelab.planning.forest_env import forest_score, validation_specs
+
+        with EpisodePool(2) as pool:
+            return forest_score(pool.map(validation_specs("ppo_forest", gains)))
     if hp.get("env") == "gates":
         from dronelab.autonomy.race import race_score, validation_specs
 

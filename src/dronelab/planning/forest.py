@@ -14,7 +14,7 @@ smooth trajectories at least ``DRONE_RADIUS + MARGIN / 2``.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from functools import lru_cache
+from functools import cached_property, lru_cache
 
 import numpy as np
 
@@ -49,6 +49,39 @@ class Bars:
 
     def hit(self, p: np.ndarray, radius: float = DRONE_RADIUS) -> bool:
         return bool(self.distance(p) < radius)
+
+    @cached_property
+    def _axes(self) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        """Per bar: axis index, mask of the two cross coordinates, axis interval."""
+        k = np.argmax(np.abs(self.b - self.a), axis=1)
+        m = np.ones_like(self.a)
+        m[np.arange(len(k)), k] = 0.0
+        i = np.arange(len(k))
+        return k, m, np.minimum(self.a, self.b)[i, k], np.maximum(self.a, self.b)[i, k]
+
+    def ray_distances(self, origin: np.ndarray, dirs: np.ndarray, max_range: float) -> np.ndarray:
+        """Distance along each unit ray ``dirs`` (k, 3) from ``origin`` to the first bar surface,
+        ``max_range`` if none (an ideal depth sensor). Bars are axis-aligned capsules, as in
+        :meth:`distance`: a cylinder around the axis plus a sphere at each end."""
+        k, m, lo, hi = self._axes
+        r2 = self.r ** 2
+
+        def first_hit(A, B, C):
+            disc = B * B - 4 * A * C
+            t = (-B - np.sqrt(np.maximum(disc, 0.0))) / (2 * np.maximum(A, 1e-12))
+            t = np.where(C <= 0.0, 0.0, t)  # origin inside
+            return np.where((disc >= 0.0) & (t >= 0.0) & (A > 1e-12), t, np.inf)
+
+        oc = (origin - self.a) * m  # (n, 3)
+        dd = (dirs ** 2) @ m.T  # (k, n): squared ray direction across each bar axis
+        t = first_hit(dd, 2 * (dirs @ oc.T), (oc * oc).sum(1) - r2)
+        with np.errstate(invalid="ignore"):  # inf * 0 for a miss parallel to the axis
+            ax = origin[k] + t * dirs[:, k]  # axial coordinate of the hit
+        t = np.where((ax >= lo) & (ax <= hi), t, np.inf)
+        for end in (self.a, self.b):
+            oe = origin - end
+            t = np.minimum(t, first_hit(1.0, 2 * (dirs @ oe.T), (oe * oe).sum(1) - r2))
+        return np.minimum(t.min(axis=1), max_range)
 
 
 @dataclass

@@ -144,6 +144,50 @@ What we found:
 
 ![path length and turning vs. time](results/p/length_vs_time.png)
 
+## RL on the bar forest (first run, failed)
+
+Can a policy fly from the start through the goal window without a map or path, seeing the bars
+only through an ideal depth sensor? Environment `dronelab.planning.forest_env`:
+- **Action:** as in A2 (thrust + body rates through the PID rate loop).
+- **Observation:**
+  - goal relative in the body frame;
+  - 48 rays (16 azimuths × elevations −30°, 0°, +30° in the yaw frame), range 3 m, giving the
+    distance to the first bar surface;
+  - velocity, attitude, rates, height, last action, and a 4-step history.
+- **Reward:** 10 per metre of progress to the goal, +5 at the goal, −20 on a crash, plus small
+  rate and action-change penalties.
+- **Training:** 1500 precomputed maps (seeds 42 000–42 499 × 3 densities), nominal world, PPO
+  with the A2 hyperparameters, 1 seed × 3 M steps.
+- **Cost:** 255 steps/s, 3.3 h on 2 cores. Checkpoints were scored on the 60 P validation maps
+  (`projects/planning/configs/rl.yaml`).
+
+**Result: the policy did not learn to avoid bars.**
+- **Success:** 0–2 % at every checkpoint (1 of 60 maps at best), against 100 % for A\* + spline
+  + LQI.
+- **Failures** of the selected checkpoint (0.9 M) on the 60 maps:
+  - 51 bar contacts, including 15 of 20 on the sparse maps;
+  - 6 goal-plane crossings outside the window;
+  - 2 ground contacts.
+- **Training reward** rises from −28 to ~7. The episode length stays at ~60 steps (1.25 s).
+
+Rolling the policy out in the environment shows why:
+- **It accelerates straight towards the goal to 5 m/s.** Within 1–2 s it either touches a bar
+  or reaches the goal plane too fast to hit the 0.5 m window. The rays are correct: the closest
+  ray matches the clearance to within a few centimetres.
+- **The reward makes this a local optimum:**
+  - With γ = 0.99 at 48 Hz the effective horizon is ~2 s.
+  - Progress right now is worth more than the discounted goal bonus 7 m away.
+  - A crash costs only as much as 2 m of progress.
+- At 5 m/s the 3 m ray range is 0.6 s of look-ahead, too little to steer around a bar with the
+  available tilt.
+
+Candidate fixes for a second run (not yet tried):
+- the proximity penalty that is already implemented (`w_near`);
+- a larger crash penalty and / or γ = 0.995;
+- a curriculum from sparse to dense maps, or a speed cap early in training.
+
+![RL validation over training](results/rl/race_over_steps.png)
+
 ## Limitations
 
 - Nominal flights only; the disturbance scenarios of A4 (wind, mass, motor lag, combo) are the

@@ -1,0 +1,36 @@
+# RL on the bar forest (dronelab.planning.forest_env): PPO flies from start through the goal
+# window without a map or path, seeing the bars only through ideal depth rays. Nominal world.
+#   python projects/control/scripts/train_rl.py --config projects/planning/configs/rl.yaml --stage ablation
+#   python projects/autonomy/scripts/eval_a2_checkpoints.py --config projects/planning/configs/rl.yaml --runs rl_base_s0 ...
+# First the base configuration only, 3 M steps (seed 0), checkpoints scored on the 60 P
+# validation maps; a run is continued by raising ``steps`` (train_rl resumes it from its last
+# checkpoint). Variants for later are listed below, commented out. All runs carry the 4-step history, so a later
+# disturbance study keeps the same observation space and can start from the trained policy.
+name: rl
+out: projects/planning/results/rl
+params: projects/planning/results/params
+controller: ppo_forest
+prefix: ""
+n_envs: 2
+steps_ablation: 3000000
+base:                    # the A2 settings (PPO, KL limit) with the forest environment
+  env: forest
+  learning_rate: 3.0e-4
+  n_steps: 2048
+  batch_size: 256
+  n_epochs: 10
+  gamma: 0.99
+  gae_lambda: 0.95
+  clip_range: 0.2
+  ent_coef: 0.0
+  net: [128, 128]
+  log_std_init: -1.0
+  target_kl: 0.02
+  history: 4
+  rays: {n_az: 16, elev: [-30.0, 0.0, 30.0], range: 3.0}   # 48 rays
+  w_near: 0.0
+ablation:
+  - {name: rl_base}
+  # - {name: rl_rays24, rays: {n_az: 8, elev: [-30.0, 0.0, 30.0], range: 3.0}}  # coarser sensor
+  # - {name: rl_near, w_near: 2.0}     # penalty below 0.3 m clearance (~ progress reward at 2 m/s)
+  # - {name: rl_net256, net: [256, 256]}

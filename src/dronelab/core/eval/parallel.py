@@ -38,7 +38,8 @@ class EpisodeSpec:
     planner: dict | None = None  # autonomy: re-plan the course, see dronelab.autonomy.planner
     gate_noise: float = 0.0  # autonomy: std [m] of the gate-position error of the map
     # planning: fly a planned path through the bar forest of map ``seed``:
-    # {"density", "waypoints" (list of [x, y, z]), "backend", "acc_frac"}
+    # {"density", "waypoints" (list of [x, y, z]), "backend", "acc_frac"}; only {"density"}:
+    # no path, the controller (a forest policy) gets the map through ``set_course``
     forest: dict | None = None
 
 
@@ -76,10 +77,16 @@ def run_spec(spec: EpisodeSpec) -> dict:
         from dronelab.planning.trajectory import flight_course
 
         f = make_forest_cached(spec.seed, spec.forest["density"])
-        course = flight_course(f, np.array(spec.forest["waypoints"]), spec.forest["backend"],
-                               spec.forest["acc_frac"])
-        if course is None:
-            return {**row, "feasible": False, "plan_failed": True}
+        if "waypoints" in spec.forest:
+            course = flight_course(f, np.array(spec.forest["waypoints"]),
+                                   spec.forest["backend"], spec.forest["acc_frac"])
+            if course is None:
+                return {**row, "feasible": False, "plan_failed": True}
+        else:  # a policy flies without a path: straight course for start and time limit
+            from dronelab.planning.forest_env import goal_course
+
+            course = goal_course(f.seed, f.density, f.start, f.goal)
+            row["time_limit"] = course.duration
         from dronelab.core.tasks.gates import Gate
 
         obstacles, goal = f.bars, Gate(center=f.goal, normal=np.array([1.0, 0.0, 0.0]))

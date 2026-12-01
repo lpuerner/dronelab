@@ -1,0 +1,16 @@
+J: 9.616568223647953
+crash_rate: 0.9833333333333333
+history: 4
+lap_median: 2.3125
+model: projects/planning/results/rl/rl_base_s0/best_model.zip
+rays:
+  elev:
+  - -30.0
+  - 0.0
+  - 30.0
+  n_az: 16
+  range: 3.0
+run: rl_base_s0
+steps: 900000
+success: 0.016666666666666666
+vecnormalize: projects/planning/results/rl/rl_base_s0/best_vecnormalize.pkl

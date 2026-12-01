@@ -1,6 +1,12 @@
 """A2: fly the saved checkpoints on the 40 validation gate courses, pick the best (resumable).
 
     python projects/autonomy/scripts/eval_a2_checkpoints.py --runs a2_s0 a2_s1 --every 100000
+    python projects/autonomy/scripts/eval_a2_checkpoints.py --runs rl_base_s0
+        --config projects/planning/configs/rl.yaml
+
+A config with ``base.env: forest`` (RL on the bar forest) is scored the same way on the 60 P
+validation maps (``dronelab.planning.forest_env``; lap time = time to goal) and gets the
+controller name and parameter folder of its config (``controller``, ``params``).
 
 Score per checkpoint: success (all gates in order, no crash), median lap time, J_A (see
 ``dronelab.autonomy.race``). Per run the best checkpoint by the selection rule of A1 is copied
@@ -27,16 +33,63 @@ CONFIG = "projects/autonomy/configs/a2.yaml"
 CKPT = Path("data/rl_checkpoints")
 PARAMS = Path("projects/autonomy/results/params")
 A1 = Path("projects/autonomy/results/a1_selected.yaml")
+P_SELECTED = Path("projects/planning/results/p_selected.yaml")
 FIELDS = ["run", "steps", "success", "lap_median", "crash_rate", "J", "eval_s"]
+TEXT = {  # per environment: plot titles, axis label, captions
+    "gates": {
+        "name": "A2", "time": "median lap time of successful flights [s]",
+        "score": "Test: every saved checkpoint flown on the 40 validation gate courses (seeds "
+                 "100-139), gate frames are obstacles. Shown: share of flights through all gates "
+                 "in order without a crash, and their median lap time; dotted = A1 (spline + "
+                 "curvature profile) with INDI.",
+        "reward": "Reward: 10 per metre of progress to the next gate, +5 per gate, -20 on a "
+                  "crash, minus small rate and action-change penalties"},
+    "forest": {
+        "name": "RL on the bar forest", "time": "median time to goal of successful flights [s]",
+        "score": "Test: every saved checkpoint flown on the 60 P validation maps (seeds "
+                 "40000-40019 per density). Shown: share of flights through the goal window "
+                 "without touching a bar, and their median time to goal; dotted = A* + spline "
+                 "+ LQI at its selected budget (P).",
+        "reward": "Reward: 10 per metre of progress to the goal, +5 at the goal, -20 on a "
+                  "crash, minus small rate and action-change (and, if set, proximity) penalties"},
+}
+
+
+def _env(cfg: dict) -> str:
+    return "forest" if cfg["base"].get("env") == "forest" else "gates"
+
+
+def _reference(cfg: dict) -> tuple[str, float] | None:
+    """Time of the classical baseline on the same validation set, for the plot."""
+    if _env(cfg) == "forest":
+        if not P_SELECTED.exists():
+            return None
+        return ("A* + spline + LQI",
+                yaml.safe_load(P_SELECTED.read_text())["astar_spline_lqi"]["median_goal_time"])
+    if not A1.exists():
+        return None
+    return "A1 + INDI", yaml.safe_load(A1.read_text())["indi"]["a1"]["median_lap_time"]
 
 
 def _ckpt(root: Path, n: int) -> tuple[Path, Path]:
     return root / f"model_{n}_steps.zip", root / f"model_vecnormalize_{n}_steps.pkl"
 
 
-def _history(cfg: dict, run: str) -> int:
+def _hp(cfg: dict, run: str) -> dict:
+    """Observation settings of a run (history length, rays) for its policy wrapper."""
     info = Path(cfg["out"]) / run / "info.json"
-    return json.loads(info.read_text())["hp"].get("history", 0) if info.exists() else 0
+    hp = json.loads(info.read_text())["hp"] if info.exists() else cfg["base"]
+    return {"history": hp.get("history", 0), "rays": hp.get("rays")}
+
+
+def _task(cfg: dict):
+    """(controller, validation specs, score) of the config's environment."""
+    if cfg["base"].get("env") == "forest":
+        from dronelab.planning.forest_env import forest_score
+        from dronelab.planning.forest_env import validation_specs as forest_specs
+
+        return cfg.get("controller", "ppo_forest"), forest_specs, forest_score
+    return "ppo_gates", validation_specs, race_score
 
 
 def evaluate(cfg: dict, runs: list[str], every: int, table: Path) -> None:
@@ -48,6 +101,7 @@ def evaluate(cfg: dict, runs: list[str], every: int, table: Path) -> None:
         w = csv.DictWriter(f, FIELDS)
         if new:
             w.writeheader()
+        ctrl, specs, score = _task(cfg)
         for run in runs:
             root = CKPT / cfg["name"] / run
             for n in sorted(int(m.stem.split("_")[1]) for m in root.glob("model_*_steps.zip")):
@@ -55,8 +109,8 @@ def evaluate(cfg: dict, runs: list[str], every: int, table: Path) -> None:
                     continue
                 m, vn = _ckpt(root, n)
                 tic = time.time()
-                s = race_score(pool.map(validation_specs("ppo_gates", {
-                    "model": str(m), "vecnormalize": str(vn), "history": _history(cfg, run)})))
+                s = score(pool.map(specs(ctrl, {"model": str(m), "vecnormalize": str(vn),
+                                                **_hp(cfg, run)})))
                 w.writerow({"run": run, "steps": n, **{k: s[k] for k in FIELDS[2:6]},
                             "eval_s": time.time() - tic})
                 f.flush()
@@ -85,21 +139,22 @@ def select(cfg: dict, rows: list[dict]) -> None:
         print(f"[{run}] best: {b['steps']} steps, success {b['success']:.0%}, "
               f"lap {b['lap_median']:.2f} s", flush=True)
         name = run.rsplit("_s", 1)[0]
-        groups.setdefault("ppo_gates" if name == "a2" else f"ppo_gates_{name}", []).append(run)
+        ctrl = _task(cfg)[0]
+        groups.setdefault(ctrl if name == cfg["name"] else f"{ctrl}_{name}", []).append(run)
     for name, rr in groups.items():
         run = rr[0]
         for r in rr[1:]:
             run = r if better(best[r], best[run]) else run
-        d = PARAMS / name
+        d = Path(cfg.get("params", PARAMS)) / name
         d.mkdir(parents=True, exist_ok=True)
         (d / "best_params.yaml").write_text(yaml.safe_dump({
             "model": (out / run / "best_model.zip").as_posix(),
             "vecnormalize": (out / run / "best_vecnormalize.pkl").as_posix(),
-            "history": _history(cfg, run), "run": run, **best[run]}))
+            **_hp(cfg, run), "run": run, **best[run]}))
         print(f"{name} <- {run} @ {best[run]['steps']}", flush=True)
 
 
-def plot(rows: list[dict], path: Path) -> None:
+def plot(rows: list[dict], path: Path, cfg: dict) -> None:
     import matplotlib
 
     matplotlib.use("Agg")
@@ -116,27 +171,23 @@ def plot(rows: list[dict], path: Path) -> None:
         a1.plot(x, [100 * v for _, v, _ in rr], marker="o", ms=3.5, lw=1.2, color=cmap(i),
                 label=run)
         a2.plot(x, [v for _, _, v in rr], marker="o", ms=3.5, lw=1.2, color=cmap(i), label=run)
-    if A1.exists():
-        ref = yaml.safe_load(A1.read_text())["indi"]["a1"]
-        a2.axhline(ref["median_lap_time"], color="#6b6a66", ls=":", lw=1.0,
-                   label=f"A1 + INDI {ref['median_lap_time']:.2f} s")
+    text = TEXT[_env(cfg)]
+    ref = _reference(cfg)
+    if ref:
+        a2.axhline(ref[1], color="#6b6a66", ls=":", lw=1.0, label=f"{ref[0]} {ref[1]:.2f} s")
     a1.axhline(95, color="#6b6a66", ls="--", lw=1.0, label="95 %")
     a1.set_ylabel("success [%]")
-    a2.set_ylabel("median lap time of successful flights [s]")
+    a2.set_ylabel(text["time"])
     for ax in (a1, a2):
         ax.set_xlabel("training steps [M]")
         ax.grid(True, color="#e4e3df", lw=0.8)
         ax.legend(frameon=False, fontsize=7.5)
     fig.tight_layout()
-    save_captioned(fig, path, "A2: validation race score over training",
-                   "Test: every saved checkpoint flown on the 40 validation gate courses "
-                   "(seeds 100-139), gate frames are obstacles. Shown: share of flights through "
-                   "all gates in order without a crash, and their median lap time; dotted = "
-                   "A1 (spline + curvature profile) with INDI.")
+    save_captioned(fig, path, f"{text['name']}: validation score over training", text["score"])
     plt.close(fig)
 
 
-def plot_reward(out: Path, runs: list[str], path: Path) -> None:
+def plot_reward(out: Path, runs: list[str], path: Path, cfg: dict) -> None:
     import matplotlib
 
     matplotlib.use("Agg")
@@ -155,11 +206,11 @@ def plot_reward(out: Path, runs: list[str], path: Path) -> None:
     ax.grid(True, color="#e4e3df", lw=0.8)
     ax.legend(frameon=False, fontsize=7.5)
     fig.tight_layout()
-    save_captioned(fig, path, "A2: training reward over steps",
+    text = TEXT[_env(cfg)]
+    save_captioned(fig, path, f"{text['name']}: training reward over steps",
                    "Mean undiscounted return of the last 100 training episodes (SB3 "
-                   "ep_rew_mean), logged once per update (4096 steps). Reward: 10 per metre of "
-                   "progress to the next gate, +5 per gate, -20 on a crash, minus small rate and "
-                   "action-change penalties; training courses only, with exploration noise.")
+                   f"ep_rew_mean), logged once per update (4096 steps). {text['reward']}; "
+                   "training tasks only, with exploration noise.")
     plt.close(fig)
 
 
@@ -178,9 +229,9 @@ def main() -> None:
     rows = list(csv.DictReader(table.open()))
     select(cfg, rows)
     rows = [r for r in rows if not r["run"].startswith("smoke")]  # pre-checks
-    plot(rows, Path(cfg["out"]) / "race_over_steps.png")
+    plot(rows, Path(cfg["out"]) / "race_over_steps.png", cfg)
     runs = sorted({r["run"] for r in rows})
-    plot_reward(Path(cfg["out"]), runs, Path(cfg["out"]) / "reward_over_steps.png")
+    plot_reward(Path(cfg["out"]), runs, Path(cfg["out"]) / "reward_over_steps.png", cfg)
 
 
 if __name__ == "__main__":

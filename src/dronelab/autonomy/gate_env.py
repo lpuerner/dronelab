@@ -46,10 +46,11 @@ HIST_FEATURES = 7  # per past step: body velocity (3) + action (4)
 class History:
     """Optional observation history (A2 ablation): appends the body velocity and action of the
     last ``n`` control steps, so the policy can see how the drone answered its commands (e.g. a
-    constant wind or extra mass). Call once per control step with the base observation."""
+    constant wind or extra mass). Call once per control step with the base observation; the body
+    velocity sits at ``vel_at`` in it, the action at the end."""
 
-    def __init__(self, n: int = 0):
-        self.n = n
+    def __init__(self, n: int = 0, vel_at: int = N_NEXT * 12):
+        self.n, self.vel_at = n, vel_at
         self.buf = np.zeros((n, HIST_FEATURES), np.float32)
 
     def reset(self) -> None:
@@ -60,7 +61,7 @@ class History:
             return obs
         out = np.concatenate([obs, self.buf.ravel()])
         self.buf = np.roll(self.buf, 1, axis=0)
-        self.buf[0] = np.concatenate([obs[N_NEXT * 12:N_NEXT * 12 + 3], obs[-4:]])
+        self.buf[0] = np.concatenate([obs[self.vel_at:self.vel_at + 3], obs[-4:]])
         return out
 
 

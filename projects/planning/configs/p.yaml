@@ -11,5 +11,5 @@ backends: [spline, minsnap, minsnap_opt]
 controllers: [indi, lqi]
 acc_frac: [0.4, 0.5, 0.6, 0.7, 0.8]   # budget sweep on validation, as A1
 min_success: 0.95
-scenarios: [nominal]          # baseline first; disturbances later
+scenarios: [nominal, mass_1.2, wind_0.06, gust_0.02, motor_0.05, motor_0.1, noise_mid, combo_mid]  # as A4; budget chosen nominally
 log_nominal: data/flights/p   # flight logs of the nominal test flights (path plots)

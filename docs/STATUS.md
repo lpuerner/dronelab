@@ -20,7 +20,7 @@ R4 was done before R2 and R3 because it needs the finished surrogate.
 
 | Order | Stage | Content | Budget |
 |---|---|---|---|
-| 1 | P | disturbance scenarios of A4 on the maps; A1 re-flown with minimum snap; RL on the bar arena (plan in preparation) | ~1 h + RL night(s) |
+| 1 | P | evaluate the disturbance flights (done, results in `p.csv`); A1 re-flown with minimum snap; RL on the bar forest: first run (48 depth rays, 3 M steps) failed with 0–2 % success, so a second run with a proximity penalty and longer horizon is next | ~1 h + RL night(s) |
 | 2 | Z | IMU + UWB sensor model, EKF, surrogate EKF, closed loop | not yet estimated |
 | 3 | V | camera images + dataset, detector, gate pose, gate flight (needs OpenCV) | not yet estimated |
 

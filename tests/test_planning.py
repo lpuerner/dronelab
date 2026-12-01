@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 
 from dronelab.core.tasks.gates import DRONE_RADIUS
 from dronelab.planning.forest import MARGIN, Bars, Forest, _occupancy, make_forest
@@ -84,3 +85,36 @@ def test_flight_course_keeps_budget_and_clearance():
         assert max(np.linalg.norm(r.acc) for r in ref) <= 0.5 * 9.81 * 1.05
         assert _first_violation(f, np.array([r.pos for r in ref])) is None
         assert f.bars.distance(np.array([r.pos for r in ref])).min() >= SMOOTH_CLEARANCE - 0.01
+
+
+def test_ray_distances_match_the_bar_geometry():
+    o = np.array([-1.0, 0.0, 1.5])
+    dirs = np.array([[1.0, 0, 0], [-1.0, 0, 0], [0, 0, 1.0], [np.sqrt(0.5), np.sqrt(0.5), 0]])
+    d = WALL.ray_distances(o, dirs, 3.0)
+    assert np.isclose(d[0], 0.7)  # straight at the bar: 1 m minus radius 0.3
+    assert np.allclose(d[1:3], 3.0)  # away from it, or up past it: nothing within range
+    lying = Bars(np.array([[0.0, -1.0, 1.0]]), np.array([[0.0, 1.0, 1.0]]), np.array([0.1]))
+    assert np.isclose(lying.ray_distances(np.array([0.0, -2.0, 1.0]),
+                                          np.array([[0.0, 1.0, 0]]), 3.0)[0], 0.9)  # end cap
+
+
+@pytest.mark.sim
+def test_forest_env_runs_and_is_deterministic(monkeypatch):
+    from dronelab.planning import forest_env
+    from dronelab.planning.forest_env import ForestEnv, obs_dim
+
+    f = make_forest(40000, "sparse")  # instead of the precomputed training maps (data/)
+    monkeypatch.setattr(forest_env, "_training_map", lambda i, d: (f.bars, f.start, f.goal))
+
+    rays = {"n_az": 8, "elev": [0.0], "range": 3.0}
+    runs = []
+    for _ in range(2):
+        env = ForestEnv(rays=rays, history=2)
+        obs, _ = env.reset()
+        assert obs.shape == (obs_dim(env.rays, 2),) == env.observation_space.shape
+        out = [env.step(np.zeros(4, np.float32))[:3] for _ in range(20)]
+        runs.append((obs, out))
+        env.close()
+    assert np.array_equal(runs[0][0], runs[1][0])
+    assert all(np.array_equal(a[0], b[0]) and a[1] == b[1]
+               for a, b in zip(runs[0][1], runs[1][1], strict=True))

@@ -40,6 +40,10 @@ def _base(name: str, params, ctrl_dt: float, gains: dict | None) -> Controller:
 
         return INDIController(params, ctrl_dt, gains,
                               acc_window=ACC_WIN if name == "indi_sg" else 0)
+    if name.startswith("ppo_forest"):  # RL on the bar forest, see dronelab.planning
+        from dronelab.planning.forest_policy import PPOForestController
+
+        return PPOForestController(params, ctrl_dt, gains)
     if name.startswith("ppo_gates"):  # A2 gate racing policy, see dronelab.autonomy
         from dronelab.autonomy.gate_policy import PPOGateController
 
