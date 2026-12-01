@@ -1,0 +1,15 @@
+# P: path planning through a known 3-D bar forest (dronelab.planning). Maps per density from
+# their own seeds (validation for the budget sweep, test for the benchmark), plans computed once
+# per map (p_plan.py), then flown by INDI / LQI with the tuned gains of the real world.
+name: p
+densities: [sparse, mid, dense]
+val_seeds: [40000, 40019]    # range, end inclusive, per density
+test_seeds: [41000, 41019]
+frontends: [astar, rrt]
+rrt: {iters: 5000, seeds: 5}  # planning statistics over 5 seeds, flights use seed 0
+backends: [spline, minsnap, minsnap_opt]
+controllers: [indi, lqi]
+acc_frac: [0.4, 0.5, 0.6, 0.7, 0.8]   # budget sweep on validation, as A1
+min_success: 0.95
+scenarios: [nominal]          # baseline first; disturbances later
+log_nominal: data/flights/p   # flight logs of the nominal test flights (path plots)

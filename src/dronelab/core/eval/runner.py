@@ -11,7 +11,7 @@ from dronelab.core.backends.base import Backend
 from dronelab.core.config import ArenaConfig, InitNoiseConfig
 from dronelab.core.controller import Controller
 from dronelab.core.tasks.courses import Course
-from dronelab.core.tasks.gates import Gate, GateTracker
+from dronelab.core.tasks.gates import DRONE_RADIUS, Gate, GateTracker
 
 
 @dataclass
@@ -36,6 +36,8 @@ class Trajectory:
     gates: list[Gate] = field(default_factory=list)
     wall_time_per_step: float = 0.0  # controller compute time [s]
     meta: dict = field(default_factory=dict)
+    goal_time: float | None = None  # planning: time the goal was reached (None: not reached)
+    obstacle_clearance: float | None = None  # planning: smallest distance to an obstacle surface
 
 
 def check_crash(t: float, pos: np.ndarray, rpy: np.ndarray, arena: ArenaConfig) -> str | None:
@@ -76,6 +78,8 @@ def run_episode(
     gate_frames: bool = False,
     finish_time: float = 0.5,
     true_gates: list[Gate] | None = None,
+    obstacles=None,
+    goal: Gate | None = None,
 ) -> Trajectory:
     """Fly ``course`` to its end (or the first crash).
 
@@ -83,6 +87,11 @@ def run_episode(
     ``finish_time`` after the last gate was passed in order. ``true_gates`` (A4 map-error
     test): the controller gets ``course`` with erroneous gates, collisions, passes and the
     logged gates use these.
+
+    ``obstacles`` (planning, e.g. ``dronelab.planning.forest.Bars``): object with
+    ``distance(pos)`` to the nearest surface; closer than ``DRONE_RADIUS`` is a crash. ``goal``:
+    a gate without frame at the goal; the episode ends when the drone crosses its plane, inside
+    the opening (reached, fly-through) or outside (crash ``goal_missed``).
     """
     arena = arena or ArenaConfig()
     p0, rpy0, v0 = sample_initial_state(course.start, seed, init_noise)
@@ -99,6 +108,7 @@ def run_episode(
     gates = list(course.gates if true_gates is None else true_gates)
     tracker = GateTracker(gates) if gate_frames else None
     t_finish = None
+    t_goal, clearance = None, np.inf
     for k in range(n_steps):
         t = k * backend.dt
         ref = course.reference(t)
@@ -118,6 +128,18 @@ def run_episode(
                 crash = "gate_frame"
             if tracker.update(p_prev, state.pos, t, backend.dt) and tracker.done:
                 t_finish = t + finish_time
+        if obstacles is not None:
+            d = float(obstacles.distance(state.pos))
+            clearance = min(clearance, d)
+            if not crash and d < DRONE_RADIUS:
+                crash = "obstacle"
+        cross = None if goal is None or crash else goal.crossing(p_prev, state.pos)
+        if cross is not None:
+            if cross[0]:
+                t_goal = t + backend.dt
+            else:
+                crash = "goal_missed"
+            break
         if crash and stop_on_crash:
             break
         if t_finish is not None and t >= t_finish:
@@ -145,6 +167,8 @@ def run_episode(
         ref_acc=a["ra"],
         gates=gates,
         wall_time_per_step=ctrl_time / n,
+        goal_time=t_goal,
+        obstacle_clearance=None if obstacles is None else clearance,
         meta={
             "family": course.family,
             "speed": course.speed,

@@ -14,7 +14,7 @@ body drag, thrust loss in axial inflow and a blade-flapping moment. Everything r
 | 1 | [Control](projects/control/README.md) | Which controller follows a given path most accurately and robustly? | PID, LQI, INDI, MPPI and PPO benchmarked |
 | 2 | [Surrogate model](projects/surrogate/README.md) | How well does a learned model predict the dynamics outside its training data? | first round done |
 | 3 | [Autonomy](projects/autonomy/README.md) | How does the drone get through a gate course fastest without a given path? | planner and PPO benchmarked |
-| 4 | Path planning | Is the shortest path around known obstacles also the fastest flight? | planned |
+| 4 | [Path planning](projects/planning/README.md) | Is the shortest path around known obstacles also the fastest flight? | A\*, RRT\* × spline, min-snap benchmarked (nominal) |
 | 5 | State estimation | How much does flying on an estimated state cost? | planned |
 | 6 | Vision | Can the drone find the gates in camera images and fly through them? | planned |
 
@@ -85,6 +85,25 @@ touching a gate frame is a crash.
 - The PPO training reward stops rising long before the policy stops getting faster: it barely
   rewards speed, so checkpoints are chosen on validation flights.
 
+**Path planning.** The drone knows a 3-D forest of vertical and horizontal bars exactly, plans
+once (A\* on a voxel grid or RRT\*, then a spline or minimum-snap trajectory) and flies the plan
+with INDI or LQI; 60 unseen maps in three densities, touching a bar is a crash.
+
+| Planner + controller | goal reached | median time to goal | planning per map |
+|---|---|---|---|
+| A\* + spline + LQI | 100 % | 2.79 s | 0.5 s |
+| RRT\* + spline + LQI | 93 % | 2.46 s | 7.6 s |
+| A\* + min-snap (optimised times) + LQI | 98 % | 2.77 s | 1.8 s |
+| A\* + min-snap (length-proportional times) + LQI | 97 % | 5.39 s | 0.7 s |
+
+- The shortest path is not the fastest flight: RRT\* paths are slightly longer than A\*'s but
+  have fewer turns and are flown 0.25–0.33 s faster; the time difference per map follows the
+  turning (Spearman 0.86), not the length (0.18). The faster plans fail more often.
+- Minimum snap is only as good as its time allocation: with times proportional to segment
+  length it is twice as slow as the spline, with optimised times about equal, and it keeps its
+  success at higher acceleration budgets.
+- LQI flies these maps 0.2–0.3 s faster than INDI (neither re-tuned for them).
+
 ## Repository layout
 
 ```
@@ -93,7 +112,7 @@ src/dronelab/
   control/      controllers, PPO environment, tuning protocol
   surrogate/    learned dynamics models (physics, physics + MLP residual, MLP)
   autonomy/     gate flight without a reference path
-  planning/     path planning around known obstacles        (planned)
+  planning/     bar-forest maps, A*, RRT*, minimum snap
   estimation/   IMU + UWB model, EKF, surrogate-based EKF   (planned)
   vision/       camera rendering, gate detection            (planned)
 projects/<subproject>/

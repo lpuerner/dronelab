@@ -37,6 +37,9 @@ class EpisodeSpec:
     gate_frames: bool = False  # autonomy: gate frames are obstacles, stop after the last gate
     planner: dict | None = None  # autonomy: re-plan the course, see dronelab.autonomy.planner
     gate_noise: float = 0.0  # autonomy: std [m] of the gate-position error of the map
+    # planning: fly a planned path through the bar forest of map ``seed``:
+    # {"density", "waypoints" (list of [x, y, z]), "backend", "acc_frac"}
+    forest: dict | None = None
 
 
 _BACKENDS: dict = {}
@@ -65,7 +68,24 @@ def run_spec(spec: EpisodeSpec) -> dict:
     row = {"controller": spec.controller, "family": spec.family, "speed": spec.speed,
            "seed": spec.seed, "world": spec.world, "physics": physics,
            "speed_profile": spec.speed_profile, "dither": bool(spec.dither), **spec.tags}
-    course = make_course(spec.family, spec.speed, spec.seed, speed_profile=spec.speed_profile)
+    obstacles = goal = None
+    if spec.forest:
+        import numpy as np
+
+        from dronelab.planning.forest import make_forest_cached
+        from dronelab.planning.trajectory import flight_course
+
+        f = make_forest_cached(spec.seed, spec.forest["density"])
+        course = flight_course(f, np.array(spec.forest["waypoints"]), spec.forest["backend"],
+                               spec.forest["acc_frac"])
+        if course is None:
+            return {**row, "feasible": False, "plan_failed": True}
+        from dronelab.core.tasks.gates import Gate
+
+        obstacles, goal = f.bars, Gate(center=f.goal, normal=np.array([1.0, 0.0, 0.0]))
+    else:
+        course = make_course(spec.family, spec.speed, spec.seed,
+                             speed_profile=spec.speed_profile)
     true_gates = None
     if spec.gate_noise:
         from dronelab.autonomy.race import seen_course
@@ -88,7 +108,8 @@ def run_spec(spec: EpisodeSpec) -> dict:
         return row
     noise = InitNoiseConfig(enabled=spec.init_noise)
     traj = run_episode(be, ctrl, course, seed=spec.seed, init_noise=noise,
-                       gate_frames=spec.gate_frames, true_gates=true_gates)
+                       gate_frames=spec.gate_frames, true_gates=true_gates,
+                       obstacles=obstacles, goal=goal)
     row.update(compute_metrics(traj))
     row["crash_reason"] = traj.crash_reason
     if spec.log_path:

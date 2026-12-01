@@ -22,7 +22,7 @@ from dronelab.core.tasks.courses import (
 )
 
 
-def _profile(path: _Path, a: float, v_max: float) -> _VariableSpeedProfile:
+def curvature_profile(path: _Path, a: float, v_max: float) -> _VariableSpeedProfile:
     kappa = np.linalg.norm(path.curv, axis=1)
     return _VariableSpeedProfile(path.length, np.array([path.length]), np.array([v_max]), a,
                                  curv=lambda s: np.interp(s, path.s, kappa))
@@ -34,7 +34,7 @@ def plan_course(course: Course, acc_frac: float, v_max: float = 5.0) -> Course:
     if not course.gates:
         raise ValueError("plan_course needs a course with gates")
     a = acc_frac * G
-    out = replace(course, profile=_profile(course.path, a, v_max), speed=v_max,
+    out = replace(course, profile=curvature_profile(course.path, a, v_max), speed=v_max,
                   speed_profile="curvature", feasible=True,
                   params={**course.params, "acc_frac": acc_frac})
     out.difficulty = _difficulty(out, CourseLimits())

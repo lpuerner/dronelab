@@ -43,4 +43,8 @@ def compute_metrics(traj: Trajectory, settle_tol: float = 0.05) -> dict[str, flo
         "ctrl_ms_per_step": 1e3 * traj.wall_time_per_step,
     }
     m.update(evaluate_gates(traj.pos, traj.gates, traj.t))
+    if traj.obstacle_clearance is not None:  # planning subproject
+        m["goal_reached"] = float(traj.goal_time is not None and not traj.crashed)
+        m["goal_time"] = float("nan") if traj.goal_time is None else traj.goal_time
+        m["obstacle_clearance_min"] = traj.obstacle_clearance
     return m

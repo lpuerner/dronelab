@@ -1,0 +1,48 @@
+astar_minsnap_indi:
+  acc_frac: 0.8
+  median_goal_time: 5.375
+  success: 0.9833333333333333
+astar_minsnap_lqi:
+  acc_frac: 0.8
+  median_goal_time: 5.396
+  success: 0.9833333333333333
+astar_minsnap_opt_indi:
+  acc_frac: 0.6
+  median_goal_time: 2.979
+  success: 0.9833333333333333
+astar_minsnap_opt_lqi:
+  acc_frac: 0.7
+  median_goal_time: 2.812
+  success: 0.9666666666666667
+astar_spline_indi:
+  acc_frac: 0.4
+  median_goal_time: 2.917
+  success: 0.9833333333333333
+astar_spline_lqi:
+  acc_frac: 0.5
+  median_goal_time: 2.698
+  success: 1.0
+rrt_minsnap_indi:
+  acc_frac: 0.8
+  median_goal_time: 5.292
+  success: 1.0
+rrt_minsnap_lqi:
+  acc_frac: 0.8
+  median_goal_time: 5.312
+  success: 0.9833333333333333
+rrt_minsnap_opt_indi:
+  acc_frac: 0.7
+  median_goal_time: 2.646
+  success: 0.95
+rrt_minsnap_opt_lqi:
+  acc_frac: 0.7
+  median_goal_time: 2.625
+  success: 0.9833333333333333
+rrt_spline_indi:
+  acc_frac: 0.5
+  median_goal_time: 2.583
+  success: 0.95
+rrt_spline_lqi:
+  acc_frac: 0.6
+  median_goal_time: 2.354
+  success: 0.95
