@@ -299,7 +299,7 @@ def compute_table(rows):
         if c.startswith("ppo"):
             p = yaml.safe_load((RES / "params" / c / "best_params.yaml").read_text())
             info = json.loads((Path(p["model"]).parent / "info.json").read_text())
-            off = f"training {info['cpu_h']:.1f} CPU-h (2 M steps, 2 cores)"
+            off = f"training {info['cpu_h']:.1f} CPU-h ({info['steps'] / 1e6:.0f} M steps, 2 cores)"
         else:
             ctrl, var = c.split("_", 1)
             tt = []

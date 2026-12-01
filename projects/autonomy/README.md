@@ -85,9 +85,12 @@ through the tuned PID rate loop, `target_kl` 0.02 against the late collapse seen
   history, `a2drhist` reaches 100 % at 1.7 M steps, but slower (4.8–5.0 s). Without history the
   policy cannot tell a wind-free episode from a windy one and has to find one action for all;
   with it, the disturbance becomes observable. We did not train `a2dr` longer.
+- **`a2drhist` keeps getting faster after 2 M steps.** Its reward had not levelled off, so we
+  continued the run to 6 M steps (same seed, from the 2 M checkpoint): validation lap time
+  4.79 s at 2 M, 3.3 s from 5.5 M on, at 98–100 % success.
 - Selected: `ppo_gates` = seed 1 at 1.8 M steps (98 %, 3.57 s); `ppo_gates_a2noise` = 2.0 M
   steps (100 %, 4.02 s); `ppo_gates_a2dr` = 2.0 M (12 %, 4.95 s, not converged);
-  `ppo_gates_a2drhist` = 2.0 M (98 %, 4.79 s).
+  `ppo_gates_a2drhist` = 5.7 M (100 %, 3.29 s).
 
 On the validation courses the best A2 checkpoints lie slightly left of the planner trade-off curve
 (faster at the same success), most others and the gate-noise policy to the right (slower):
@@ -103,16 +106,16 @@ time of the successful flights [s], 20 test courses per cell (`results/a4/report
 
 | scenario | Planner + INDI | Planner + LQI | PPO | PPO, noisy gates | PPO, rnd dist | PPO, rnd dist + history |
 |---|---:|---:|---:|---:|---:|---:|
-| nominal | 100 % / 3.75 | 100 % / 3.84 | 90 % / 3.26 | 100 % / 3.88 | 5 % / 3.50 | 95 % / 4.25 |
-| mass +20 % | 100 % / 3.74 | 65 % / 3.86 | 80 % / 3.77 | 80 % / 3.98 | 15 % / 6.58 | **100 %** / 4.69 |
-| wind 0.06 N | 80 % / 3.72 | 95 % / 3.84 | 35 % / 3.40 | 10 % / 3.90 | 0 % | 55 % / 4.30 |
-| gusts 0.02 N | 90 % / 3.75 | 95 % / 3.85 | 75 % / 3.54 | 75 % / 3.91 | 15 % / 6.06 | 85 % / 4.45 |
-| motor lag 50 ms | 80 % / 3.72 | 45 % / 3.75 | 80 % / 3.31 | 95 % / 3.82 | 10 % / 4.58 | **100 %** / 4.32 |
-| motor lag 100 ms | 0 % | 0 % | 15 % / 4.07 | **75 %** / 4.36 | 15 % / 6.06 | 45 % / 3.89 |
-| sensor noise mid | 100 % / 3.75 | 100 % / 3.84 | 90 % / 3.27 | 100 % / 3.89 | 5 % / 3.54 | 90 % / 4.32 |
-| combo_mid | 60 % / 3.37 | 70 % / 3.68 | 30 % / 3.54 | 10 % / 4.37 | 10 % / 4.29 | 50 % / 4.35 |
-| map error 3 cm | 95 % / 3.78 | 100 % / 3.85 | 90 % / 3.26 | 100 % / 3.87 | 10 % / 4.90 | 95 % / 4.24 |
-| map error 10 cm | 30 % / 3.18 | 75 % / 3.78 | 40 % / 3.27 | 60 % / 3.96 | 5 % / 3.81 | 50 % / 4.47 |
+| nominal | 100 % / 3.75 | 100 % / 3.84 | 90 % / 3.26 | 100 % / 3.88 | 5 % / 3.50 | 90 % / **3.01** |
+| mass +20 % | **100 %** / 3.74 | 65 % / 3.86 | 80 % / 3.77 | 80 % / 3.98 | 15 % / 6.58 | 95 % / 3.17 |
+| wind 0.06 N | 80 % / 3.72 | 95 % / 3.84 | 35 % / 3.40 | 10 % / 3.90 | 0 % | 75 % / 3.13 |
+| gusts 0.02 N | 90 % / 3.75 | 95 % / 3.85 | 75 % / 3.54 | 75 % / 3.91 | 15 % / 6.06 | 95 % / 3.09 |
+| motor lag 50 ms | 80 % / 3.72 | 45 % / 3.75 | 80 % / 3.31 | 95 % / 3.82 | 10 % / 4.58 | 95 % / 3.07 |
+| motor lag 100 ms | 0 % | 0 % | 15 % / 4.07 | **75 %** / 4.36 | 15 % / 6.06 | 20 % / 3.18 |
+| sensor noise mid | 100 % / 3.75 | 100 % / 3.84 | 90 % / 3.27 | 100 % / 3.89 | 5 % / 3.54 | 90 % / 3.01 |
+| combo_mid | 60 % / 3.37 | 70 % / 3.68 | 30 % / 3.54 | 10 % / 4.37 | 10 % / 4.29 | 55 % / 3.26 |
+| map error 3 cm | 95 % / 3.78 | 100 % / 3.85 | 90 % / 3.26 | 100 % / 3.87 | 10 % / 4.90 | 90 % / 3.01 |
+| map error 10 cm | 30 % / 3.18 | 75 % / 3.78 | 40 % / 3.27 | 60 % / 3.96 | 5 % / 3.81 | 50 % / 3.02 |
 
 Lap times of cells with low success are medians over the few courses that were flown and are
 not comparable between columns (easier courses survive).
@@ -136,7 +139,7 @@ not comparable between columns (easier courses survive).
 | PPO | training 4.1 CPU-h per run (3 runs: 12.4 CPU-h) | 2.02 |
 | PPO, noisy gates | training 4.2 CPU-h | 2.31 |
 | PPO, rnd dist | training 3.8 CPU-h | 1.85 |
-| PPO, rnd dist + history | training 4.2 CPU-h | 2.16 |
+| PPO, rnd dist + history | training 13.8 CPU-h (6 M steps) | 2.17 |
 
 Offline for the planner without the budget sweep (240 validation flights per controller);
 online = controller only, on one core of the i5-7300U.
@@ -164,20 +167,23 @@ What we found:
   < 0.001) and 0.22 s slower than Planner + INDI (p_Holm 0.05); with a 10 cm map error it
   finishes 60 % (exact-gate policy 40 %, Planner + INDI 30 %, Planner + LQI 75 %). Under wind it
   is the worst candidate.
-- **Random disturbances with history make PPO the most robust policy, at the cost of ~1 s per
-  lap.** `a2drhist` finishes 100 % with extra mass and 50 ms motor lag, 85 % under gusts and
-  55 % / 50 % under wind / `combo_mid` (exact-gate PPO: 35 % / 30 %), and is 1.0 s slower than
-  Planner + INDI and 1.07 s slower than PPO on every nominal course flown by both (19 / 19 and
-  17 / 17, p_Holm < 0.001). Under wind it stays below both planners (80 / 95 %). `a2dr`
-  (random disturbances without history) fails almost everywhere, mostly on the gate frames, in
-  line with its validation score.
+- **Random disturbances with history, trained for 6 M steps, give the fastest and the most
+  robust policy.** Nominally `a2drhist` is 0.55 s faster than Planner + INDI (14 / 18 courses,
+  p_Holm 0.04, the only significant PPO-vs-planner difference) and 0.32 s faster than PPO
+  (16 / 17, p_Holm < 0.001), but like PPO it fails 2 of 20 courses. It finishes 95 % with extra
+  mass, gusts and 50 ms motor lag and 75 % / 55 % under wind / `combo_mid` (exact-gate PPO:
+  35 % / 30 %), staying below the planners only under wind (80 / 95 %) and 100 ms lag (20 %
+  vs. 75 % for the noisy-gate policy). At 2 M steps the same run was ~1 s per lap slower
+  (95 % / 4.25 s nominal), so the longer training made it faster without losing robustness.
+  `a2dr` (random disturbances without history) fails almost everywhere, mostly on the gate
+  frames, in line with its validation score.
 - **Clearance:** the planners cross the gates 13.7 / 17.4 cm (INDI / LQI) from the edge, PPO
   15 / 16 cm in the median. A 10 cm map error is therefore enough to make Planner + INDI hit the
   frame on 70 % of the courses: the plan goes through the wrong centre and INDI follows it
   accurately. LQI (75 %) suffers less; we did not analyse why.
 - **Cost:** the planner needs ~10 ms per course and 0.3–0.5 ms per step. PPO needs 4 CPU-h of
-  training per run (12 CPU-h for the three runs, plus 0.5 h of checkpoint evaluation) and 2 ms
-  per step online (SB3 `predict`, not optimised).
+  training per 2 M-step run (12 CPU-h for the three runs, plus 0.5 h of checkpoint evaluation;
+  `a2drhist` 13.8 CPU-h for 6 M steps) and 2 ms per step online (SB3 `predict`, not optimised).
 
 ## Limitations
 
@@ -189,8 +195,9 @@ What we found:
   The DR runs were selected on nominal validation flights, which favours fast over robust
   checkpoints.
 - The map-error test moves the gate centres only, not their orientation.
-- A2 runs 2 M steps; the lap time was still falling on one seed, so longer training could make
-  the policy faster (and less reliable, as in R3).
+- A2 and the other ablations run 2 M steps, `a2drhist` 6 M: the comparison between the PPO
+  variants is not at equal training budget. Its 6 M result suggests that the others would also
+  gain from longer training (not tested).
 - The policy observes the exact drone state. State estimation and gate detection follow in
   later subprojects.
 

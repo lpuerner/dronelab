@@ -70,17 +70,18 @@ touching a gate frame is a crash.
 | Planner + LQI | 100 % | 3.84 s | 0 % | 95 % | 10 ms planning / 0.3 ms |
 | PPO | 90 % | 3.26 s | 15 % | 35 % | 4 CPU-h training / 2 ms |
 | PPO, noisy gates | 100 % | 3.88 s | 75 % | 10 % | 4 CPU-h training / 2 ms |
-| PPO, random disturbances + history | 95 % | 4.25 s | 45 % | 55 % | 4 CPU-h training / 2 ms |
+| PPO, random disturbances + history | 90 % | 3.01 s | 20 % | 75 % | 14 CPU-h training / 2 ms |
 
-- Without disturbances PPO is not significantly faster than the planner (paired test, 18
+- Without disturbances the plain PPO is not significantly faster than the planner (paired test, 18
   courses) and less reliable.
 - *noisy gates*: trained with noisy gate positions; *random disturbances + history*: trained
   with random mass, wind and motor lag and sees its last 4 steps.
 - The planner with INDI handles wind and payload better; PPO, like in path following, copes
   better with slow motors.
 - Training PPO with random disturbances only works if it also sees its last few steps (without
-  them: 12 % validation success after 2 M steps); with them it becomes the most robust PPO, but
-  about 1 s per lap slower and still behind the planner under wind.
+  them: 12 % validation success after 2 M steps). With them and 6 M steps it becomes the
+  fastest (0.55 s faster than Planner + INDI, significant) and most robust PPO, but still
+  behind the planner under wind.
 - The PPO training reward stops rising long before the policy stops getting faster: it barely
   rewards speed, so checkpoints are chosen on validation flights.
 
