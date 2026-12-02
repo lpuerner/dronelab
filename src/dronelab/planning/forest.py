@@ -47,6 +47,16 @@ class Bars:
         d = np.linalg.norm(q - (self.a + t[..., None] * ab), axis=-1) - self.r
         return d.min(axis=1).reshape(p.shape[:-1])
 
+    def nearest(self, p: np.ndarray) -> tuple[float, np.ndarray]:
+        """Distance of one point ``p`` (3,) to the nearest bar surface and the unit vector from
+        ``p`` towards that bar."""
+        ab = self.b - self.a
+        t = np.clip(((p - self.a) * ab).sum(1) / (ab * ab).sum(1), 0.0, 1.0)
+        v = self.a + t[:, None] * ab - p
+        n = np.linalg.norm(v, axis=1)
+        i = int(np.argmin(n - self.r))
+        return float(n[i] - self.r[i]), v[i] / max(n[i], 1e-9)
+
     def hit(self, p: np.ndarray, radius: float = DRONE_RADIUS) -> bool:
         return bool(self.distance(p) < radius)
 

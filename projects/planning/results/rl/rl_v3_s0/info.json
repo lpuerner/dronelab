@@ -1,0 +1,66 @@
+{
+  "run": "rl_v3_s0",
+  "hp": {
+    "env": "forest",
+    "learning_rate": 0.0003,
+    "n_steps": 2048,
+    "batch_size": 256,
+    "n_epochs": 10,
+    "gamma": 0.995,
+    "gae_lambda": 0.95,
+    "clip_range": 0.2,
+    "ent_coef": 0.0,
+    "net": [
+      128,
+      128
+    ],
+    "log_std_init": -1.0,
+    "target_kl": 0.02,
+    "history": 4,
+    "rays": {
+      "n_az": 16,
+      "elev": [
+        -30.0,
+        0.0,
+        30.0
+      ],
+      "range": 3.0
+    },
+    "w_near": 0.0,
+    "crash_v": 2.0,
+    "w_approach": 10.0,
+    "curriculum": [
+      [
+        0,
+        [
+          "sparse"
+        ]
+      ],
+      [
+        500000,
+        [
+          "sparse",
+          "mid"
+        ]
+      ],
+      [
+        1500000,
+        [
+          "sparse",
+          "mid",
+          "dense"
+        ]
+      ]
+    ]
+  },
+  "seed": 0,
+  "randomize": false,
+  "steps": 3000000,
+  "wall_h": 2.611331592599551,
+  "cpu_h": 5.222663185199102,
+  "steps_per_s": 319.12198959909165,
+  "success": 0.13333333333333333,
+  "lap_median": 4.302083333333332,
+  "crash_rate": 0.85,
+  "J": 9.02418017497732
+}

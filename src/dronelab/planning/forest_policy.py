@@ -44,7 +44,8 @@ class PPOForestController(PPOController):
         if self.forest is None:
             raise ValueError("ppo_forest needs the map (set_course with a forest course)")
         obs = self.hist(forest_observation(state, self.forest.bars, self.forest.goal, self.dirs,
-                                           self.rays["range"], self.act_map.a_f))
+                                           self.rays["range"], self.act_map.a_f,
+                                           self.rays.get("room", False)))
         obs = np.clip((obs - self.mean) / self.std, -self.clip, self.clip)
         a, _ = self.model.predict(obs.astype(np.float32), deterministic=True)
         self.last_action = np.clip(a, -1.0, 1.0).astype(np.float32)

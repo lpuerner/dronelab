@@ -1,18 +1,21 @@
 """RL on the bar forest: gymnasium environment (PPO), shared observation and validation score.
 
 Task as in P: start at rest at the map start, fly through the goal window (0.5 x 0.5 m at
-x = +3.5 m) as fast as possible; touching a bar (closer than ``DRONE_RADIUS``), the ground,
-tilting over or crossing the goal plane outside the window is a crash. Time limit: the duration
-of a straight 1 m/s course from start through the goal (``goal_course``), ~10 s. Maps: random
-density, seeds ``SEED0`` + 0..``N_SEEDS``-1 (disjoint from the P validation 40 000+ and test
-41 000+ maps), generated once into ``MAPS`` (``projects/planning/scripts/rl_maps.py``): building
-a map with its solvability check takes ~0.6 s, longer than an early training episode.
+x = +3.5 m) as fast as possible; touching a bar (closer than ``DRONE_RADIUS``), the ground or
+the ceiling at the top of the bars (``CEILING``; without it runs 2 and 3 learned to fly over
+the forest), tilting over or crossing the goal plane outside the window is a crash. Time
+limit: the duration of a straight 1 m/s course from start through the goal (``goal_course``),
+~10 s. Maps: random density, seeds ``SEED0`` + 0..``N_SEEDS``-1 (disjoint from the P
+validation 40 000+ and test 41 000+ maps), generated once into ``MAPS``
+(``projects/planning/scripts/rl_maps.py``): building a map with its solvability check takes
+~0.6 s, longer than an early training episode.
 The action is the one of R3 / A2 (collective thrust + body rates through the tuned PID rate
 loop).
 
 The policy does not get the map or a path. It sees what an ideal depth sensor on board would
 measure: ``n_az`` x ``len(elev)`` rays in the yaw frame (azimuths evenly around, elevations in
-degrees), distance to the first bar surface, capped at ``range`` and divided by it. Observation:
+degrees), distance to the first bar surface (with ``room: true`` also floor and ceiling),
+capped at ``range`` and divided by it. Observation:
 goal centre relative to the drone (body frame), rays, body velocity, attitude (first two columns
 of R), body rates, height, last action; optionally the last ``history`` steps of body velocity
 and action (:class:`~dronelab.autonomy.gate_env.History`), so a later disturbance study can
@@ -20,7 +23,15 @@ start from the same observation space.
 
 Reward per step: ``W_PROG`` x progress towards the goal centre - ``W_RATE`` |omega|^2 -
 ``W_DACT`` |delta a| - ``w_near`` x max(0, ``D_NEAR`` - clearance) (optional), + ``GOAL_BONUS``
-on reaching the goal, - ``CRASH_PENALTY`` and episode end on a crash (as A2).
+on reaching the goal, - ``CRASH_PENALTY`` and episode end on a crash (as A2). Options of the
+second run (literature in the planning README):
+- ``crash_v``: the crash penalty grows with the speed, - ``crash_v`` |v|^2 on top (Zhao 2024);
+- ``w_approach``: - ``w_approach`` x v_c dt x max(0, 1 - gap / ``D_APPROACH``)^2, v_c the speed
+  towards the nearest bar and gap its clearance minus the drone radius (after Lee 2026): passing
+  a bar costs nothing, flying at it does; at contact it cancels a progress reward of the same
+  speed when ``w_approach`` = ``W_PROG``; with ``rays.room`` floor and ceiling count as well;
+- ``curriculum``: [[from_step, [densities]], ...], the densities drawn for training from that
+  total step on (validation always flies all three).
 """
 
 from __future__ import annotations
@@ -50,6 +61,8 @@ RUN_OUT = 1.0  # [m] the time-limit course continues behind the goal (as the P p
 W_PROG, GOAL_BONUS, CRASH_PENALTY = 10.0, 5.0, 20.0
 W_RATE, W_DACT = 0.002, 0.05
 D_NEAR = 0.30  # [m] clearance below which the optional proximity penalty starts
+D_APPROACH = 1.0  # [m] gap (clearance - drone radius) below which approaching a bar is penalised
+CEILING = 3.0  # [m] top of the bars and of the flight space: higher is a crash (``ceiling``)
 RAYS = {"n_az": 16, "elev": [-30.0, 0.0, 30.0], "range": 3.0}
 BASE_DIM = 3 + 3 + 6 + 3 + 1 + 4  # goal, velocity, attitude, rates, height, last action
 
@@ -70,15 +83,41 @@ def make_history(rays: dict, history: int) -> History:
     return History(history, vel_at=3 + rays["n_az"] * len(rays["elev"]))
 
 
+def room_ray_distances(origin: np.ndarray, dirs: np.ndarray, max_range: float) -> np.ndarray:
+    """Distance along each unit ray to the floor (z = 0) or the ceiling (``CEILING``)."""
+    dz = dirs[:, 2]
+    with np.errstate(divide="ignore"):
+        t = np.where(dz < 0, -origin[2] / dz, np.where(dz > 0, (CEILING - origin[2]) / dz, np.inf))
+    return np.minimum(np.maximum(t, 0.0), max_range)
+
+
 def forest_observation(s: DroneState, bars: Bars, goal: np.ndarray, dirs: np.ndarray,
-                       max_range: float, last_action: np.ndarray) -> np.ndarray:
-    """Observation of the forest policy, shared by the environment and the benchmark wrapper."""
+                       max_range: float, last_action: np.ndarray,
+                       room: bool = False) -> np.ndarray:
+    """Observation of the forest policy, shared by the environment and the benchmark wrapper
+    (``room``: the rays also see floor and ceiling)."""
     R = quat_to_rot(s.quat)
     c, sn = np.cos(s.rpy[2]), np.sin(s.rpy[2])
     yaw = np.array([[c, -sn, 0.0], [sn, c, 0.0], [0.0, 0.0, 1.0]])
-    rays = bars.ray_distances(np.asarray(s.pos, float), dirs @ yaw.T, max_range) / max_range
+    origin, d = np.asarray(s.pos, float), dirs @ yaw.T
+    rays = bars.ray_distances(origin, d, max_range)
+    if room:
+        rays = np.minimum(rays, room_ray_distances(origin, d, max_range))
+    rays = rays / max_range
     return np.concatenate([R.T @ (goal - s.pos), rays, R.T @ s.vel, R[:, :2].T.ravel(),
                            R.T @ s.ang_vel, [s.pos[2]], last_action]).astype(np.float32)
+
+
+class WithCeiling:
+    """Obstacles of a policy flight for ``run_episode``: the bars and the ceiling (closer than
+    ``DRONE_RADIUS`` to either is a crash, reported as ``obstacle``)."""
+
+    def __init__(self, bars: Bars):
+        self.bars = bars
+
+    def distance(self, p: np.ndarray) -> np.ndarray:
+        p = np.asarray(p, float)
+        return np.minimum(self.bars.distance(p), CEILING - p[..., 2])
 
 
 def goal_gate(goal: np.ndarray) -> Gate:
@@ -115,17 +154,27 @@ def _training_map(i: int, density: str) -> tuple[Bars, np.ndarray, np.ndarray]:
 
 class ForestEnv(TrackingEnv):
     def __init__(self, rank: int = 0, stream: int = 0, seed0: int = SEED0,
-                 rays: dict | None = None, history: int = 0, w_near: float = 0.0, **kw):
+                 rays: dict | None = None, history: int = 0, w_near: float = 0.0,
+                 crash_v: float = 0.0, w_approach: float = 0.0,
+                 curriculum: list | None = None, n_envs: int = 1, t0: int = 0, **kw):
         super().__init__(rank=rank, stream=stream, seed0=seed0, **kw)
         self.rays = {**RAYS, **(rays or {})}
         self.dirs = ray_dirs(self.rays["n_az"], self.rays["elev"])
         self.hist = make_history(self.rays, history)
-        self.w_near = w_near
+        self.w_near, self.crash_v, self.w_approach = w_near, crash_v, w_approach
+        self.curriculum = curriculum or [[0, list(DENSITIES)]]
+        # total training steps ~ t0 (resume point) + all envs stepping in lockstep
+        self.n_envs, self.t0_steps, self.own_steps = n_envs, t0, 0
         self.observation_space = gym.spaces.Box(-np.inf, np.inf,
                                                 (obs_dim(self.rays, history),), np.float32)
 
+    def densities(self) -> list[str]:
+        total = self.t0_steps + self.n_envs * self.own_steps
+        return [d for s, d in self.curriculum if s <= total][-1]
+
     def _sample_task(self, rng: np.random.Generator) -> None:
-        self.density = list(DENSITIES)[int(rng.integers(len(DENSITIES)))]
+        ds = self.densities()
+        self.density = ds[int(rng.integers(len(ds)))]
         i = int(rng.integers(N_SEEDS))
         self.bars, start, self.goal = _training_map(i, self.density)
         self.course = goal_course(self.seed0 + i, self.density, start, self.goal)
@@ -133,7 +182,17 @@ class ForestEnv(TrackingEnv):
 
     def _obs(self, s: DroneState) -> np.ndarray:
         return self.hist(forest_observation(s, self.bars, self.goal, self.dirs,
-                                            self.rays["range"], self.act_map.a_f))
+                                            self.rays["range"], self.act_map.a_f,
+                                            self.rays.get("room", False)))
+
+    def _nearest(self, p: np.ndarray, d: float, u: np.ndarray) -> tuple[float, np.ndarray]:
+        """Clearance to and direction of the nearest surface for the approach penalty: the bar
+        (``d``, ``u``) or, with ``rays.room``, floor or ceiling if closer."""
+        if self.rays.get("room", False):
+            for dz, uz in ((p[2], -1.0), (CEILING - p[2], 1.0)):
+                if dz < d:
+                    d, u = dz, np.array([0.0, 0.0, uz])
+        return d, u
 
     def reset(self, seed: int | None = None, options=None):
         gym.Env.reset(self, seed=seed)
@@ -148,6 +207,7 @@ class ForestEnv(TrackingEnv):
         self.act_map.reset()
         self.hist.reset()
         self.k = 0
+        self.ep_terms = {}
         self.n_steps = int(self.course.duration / self.dt)
         self.last_action = np.zeros(self.act_map.n, np.float32)
         self.d_prev = float(np.linalg.norm(self.goal - self.state.pos))
@@ -159,30 +219,43 @@ class ForestEnv(TrackingEnv):
         rpm = self.act_map(a, self.be.observe())
         self.state = self.be.step(rpm)
         self.k += 1
+        self.own_steps += 1
         s = self.state
         d = float(np.linalg.norm(self.goal - s.pos))
-        r = W_PROG * (self.d_prev - d)
         w = quat_to_rot(s.quat).T @ s.ang_vel
-        r -= W_RATE * float(w @ w) + W_DACT * float(np.linalg.norm(a - self.last_action))
-        clearance = float(self.bars.distance(s.pos))
-        if self.w_near:
-            r -= self.w_near * max(0.0, D_NEAR - clearance)
+        clearance, u_bar = self.bars.nearest(s.pos)
+        surface, toward = self._nearest(s.pos, clearance, u_bar)
+        gap = surface - DRONE_RADIUS
+        terms = {"progress": W_PROG * (self.d_prev - d), "rate": -W_RATE * float(w @ w),
+                 "dact": -W_DACT * float(np.linalg.norm(a - self.last_action)),
+                 "near": -self.w_near * max(0.0, D_NEAR - clearance),
+                 "approach": -self.w_approach * max(0.0, float(s.vel @ toward)) * self.dt
+                 * max(0.0, 1.0 - gap / D_APPROACH) ** 2,
+                 "goal": 0.0, "crash": 0.0}
         self.d_prev, self.last_action = d, a
         crash = check_crash(self.k * self.dt, s.pos, s.rpy, self.arena)
         if not crash and clearance < DRONE_RADIUS:
             crash = "obstacle"
+        if not crash and s.pos[2] > CEILING - DRONE_RADIUS:
+            crash = "ceiling"
         cross = None if crash else self.gate.crossing(p0, s.pos)
         reached = cross is not None and cross[0]
         if cross is not None and not reached:
             crash = "goal_missed"
         if reached:
-            r += GOAL_BONUS
+            terms["goal"] = GOAL_BONUS
         if crash:
-            r -= CRASH_PENALTY
+            terms["crash"] = -CRASH_PENALTY - self.crash_v * float(s.vel @ s.vel)
         terminated = bool(crash) or reached
         truncated = not terminated and self.k >= self.n_steps
+        for k, v in terms.items():
+            self.ep_terms[k] = self.ep_terms.get(k, 0.0) + v
         info = {"crash": crash, "reached": reached}
-        return self._obs(self.be.observe()), float(r), terminated, truncated, info
+        if terminated or truncated:  # episode sums per term, logged by train_rl
+            info["terms"] = {**self.ep_terms, "steps": self.k, "reached": float(reached),
+                             "crashed": float(bool(crash)),
+                             "end_speed": float(np.linalg.norm(s.vel))}
+        return self._obs(self.be.observe()), float(sum(terms.values())), terminated, truncated, info
 
 
 # ------------------------------------------------------------------------------ validation

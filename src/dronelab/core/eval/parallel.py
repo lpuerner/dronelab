@@ -77,19 +77,22 @@ def run_spec(spec: EpisodeSpec) -> dict:
         from dronelab.planning.trajectory import flight_course
 
         f = make_forest_cached(spec.seed, spec.forest["density"])
+        obstacles = f.bars
         if "waypoints" in spec.forest:
             course = flight_course(f, np.array(spec.forest["waypoints"]),
                                    spec.forest["backend"], spec.forest["acc_frac"])
             if course is None:
                 return {**row, "feasible": False, "plan_failed": True}
-        else:  # a policy flies without a path: straight course for start and time limit
-            from dronelab.planning.forest_env import goal_course
+        else:  # a policy flies without a path: straight course for start and time limit; the
+            # ceiling at the top of the bars is an obstacle (planned paths stay below 2.7 m)
+            from dronelab.planning.forest_env import WithCeiling, goal_course
 
             course = goal_course(f.seed, f.density, f.start, f.goal)
             row["time_limit"] = course.duration
+            obstacles = WithCeiling(f.bars)
         from dronelab.core.tasks.gates import Gate
 
-        obstacles, goal = f.bars, Gate(center=f.goal, normal=np.array([1.0, 0.0, 0.0]))
+        goal = Gate(center=f.goal, normal=np.array([1.0, 0.0, 0.0]))
     else:
         course = make_course(spec.family, spec.speed, spec.seed,
                              speed_profile=spec.speed_profile)

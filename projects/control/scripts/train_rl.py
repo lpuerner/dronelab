@@ -30,14 +30,17 @@ CKPT = Path("data/rl_checkpoints")
 CKPT_EVERY = 100_000  # [steps]
 
 
-def _make_env(rank: int, randomize: bool, stream: int, hp: dict):
+def _make_env(rank: int, randomize: bool, stream: int, hp: dict, n_envs: int = 1, t0: int = 0):
     """R3 tracking environment, (``env: gates``) the A2 gate-racing environment or
-    (``env: forest``) the bar-forest environment of the planning subproject."""
+    (``env: forest``) the bar-forest environment of the planning subproject (``t0``: the step a
+    resumed run starts at, for its curriculum)."""
     if hp.get("env") == "forest":
         from dronelab.planning.forest_env import ForestEnv
 
         return ForestEnv(rank=rank, stream=stream, randomize=randomize, rays=hp.get("rays"),
-                         history=hp.get("history", 0), w_near=hp.get("w_near", 0.0))
+                         history=hp.get("history", 0), w_near=hp.get("w_near", 0.0),
+                         crash_v=hp.get("crash_v", 0.0), w_approach=hp.get("w_approach", 0.0),
+                         curriculum=hp.get("curriculum"), n_envs=n_envs, t0=t0)
     if hp.get("env") == "gates":
         from dronelab.autonomy.gate_env import GateEnv
 
@@ -78,9 +81,10 @@ def train(cfg: dict, run: str, hp: dict, steps: int, seed: int, randomize: bool)
     ckpt.mkdir(parents=True, exist_ok=True)
     torch.set_num_threads(1)
     n = cfg["n_envs"]
-    venv = VecMonitor(SubprocVecEnv([functools.partial(_make_env, i, randomize, seed, hp)
-                                     for i in range(n)], start_method="spawn"))
     models = sorted(ckpt.glob("model_*_steps.zip"), key=lambda p: int(p.stem.split("_")[1]))
+    t0 = int(models[-1].stem.split("_")[1]) if models else 0
+    venv = VecMonitor(SubprocVecEnv([functools.partial(_make_env, i, randomize, seed, hp, n, t0)
+                                     for i in range(n)], start_method="spawn"))
     t_prev = json.loads((ckpt / "time.json").read_text())["wall_s"] if models else 0.0
     if models:  # resume
         last = models[-1]
@@ -113,7 +117,20 @@ def train(cfg: dict, run: str, hp: dict, steps: int, seed: int, randomize: bool)
                 (ckpt / "time.json").write_text(json.dumps({"wall_s": t_prev + time.time() - tic}))
             return True
 
-    model.learn(steps - model.num_timesteps, callback=[cb, _Clock()], reset_num_timesteps=False)
+    class _Terms(BaseCallback):  # episode sums of the reward terms (envs that report "terms")
+        def _on_rollout_start(self) -> None:
+            self.eps: list[dict] = []
+
+        def _on_step(self) -> bool:
+            self.eps += [i["terms"] for i in self.locals["infos"] if "terms" in i]
+            return True
+
+        def _on_rollout_end(self) -> None:
+            for k in self.eps[0] if self.eps else []:
+                self.logger.record(f"terms/{k}", sum(e[k] for e in self.eps) / len(self.eps))
+
+    model.learn(steps - model.num_timesteps, callback=[cb, _Clock(), _Terms()],
+                reset_num_timesteps=False)
     wall = t_prev + time.time() - tic
     if old:
         model.logger.close()
@@ -171,7 +188,8 @@ def main() -> None:
     ap.add_argument("--stage", default="all",
                     choices=["smoke", "search", "final", "dr", "ablation", "all"])
     ap.add_argument("--steps", type=int, default=100_000, help="smoke only")
-    ap.add_argument("--variant", default=None, help="smoke only: an ablation entry by name")
+    ap.add_argument("--variant", default=None,
+                    help="smoke / ablation: only this ablation entry (by name)")
     args = ap.parse_args()
     cfg = yaml.safe_load(open(args.config))
     os.environ.setdefault("OMP_NUM_THREADS", "1")
@@ -204,6 +222,8 @@ def main() -> None:
             train(cfg, f"dr_s{s}", best["hp"], cfg["steps_dr"], s, True)
     if args.stage == "ablation":
         for v in cfg["ablation"]:
+            if args.variant and v["name"] != args.variant:
+                continue
             s = v.get("seed", 0)
             train(cfg, f"{cfg.get('prefix', 'abl_')}{v['name']}_s{s}", _hp({"base": best["hp"]}, v),
                   v.get("steps", cfg["steps_ablation"]), s, bool(v.get("randomize", False)))

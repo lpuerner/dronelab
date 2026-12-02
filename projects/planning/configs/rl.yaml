@@ -2,9 +2,9 @@
 # window without a map or path, seeing the bars only through ideal depth rays. Nominal world.
 #   python projects/control/scripts/train_rl.py --config projects/planning/configs/rl.yaml --stage ablation
 #   python projects/autonomy/scripts/eval_a2_checkpoints.py --config projects/planning/configs/rl.yaml --runs rl_base_s0 ...
-# First the base configuration only, 3 M steps (seed 0), checkpoints scored on the 60 P
+# Runs of 3 M steps each (seed 0), checkpoints scored on the 60 P
 # validation maps; a run is continued by raising ``steps`` (train_rl resumes it from its last
-# checkpoint). Variants for later are listed below, commented out. All runs carry the 4-step history, so a later
+# checkpoint). Further variants are listed below, commented out. All runs carry the 4-step history, so a later
 # disturbance study keeps the same observation space and can start from the trained policy.
 name: rl
 out: projects/planning/results/rl
@@ -30,7 +30,22 @@ base:                    # the A2 settings (PPO, KL limit) with the forest envir
   rays: {n_az: 16, elev: [-30.0, 0.0, 30.0], range: 3.0}   # 48 rays
   w_near: 0.0
 ablation:
-  - {name: rl_base}
+  - {name: rl_base}                  # run 1: rushes to 5 m/s and hits bars (0-2 % success)
+  # run 2: speed-scaled crash penalty (-20 - 2 |v|^2: -70 at 5 m/s), penalty on the speed
+  # towards the nearest bar, longer horizon (gamma 0.995 ~ 4 s at 48 Hz)
+  - {name: rl_v2, gamma: 0.995, crash_v: 2.0, w_approach: 10.0}
+  # run 3 (only if run 2 improves on run 1 but stays below 95 %): as run 2 with a curriculum,
+  # sparse maps only, then + mid, then all densities
+  - {name: rl_v3, gamma: 0.995, crash_v: 2.0, w_approach: 10.0,
+     curriculum: [[0, [sparse]], [500000, [sparse, mid]], [1500000, [sparse, mid, dense]]]}
+  # runs 2 and 3 flew over the forest (no ceiling then): ceiling at 3 m added, repeated as
+  # rl_c2 / rl_c3 with rays that also see floor and ceiling (room) and the approach penalty
+  # on them; rl_c3 only if rl_c2 improves on run 1 but stays below 95 %
+  - {name: rl_c2, gamma: 0.995, crash_v: 2.0, w_approach: 10.0,
+     rays: {n_az: 16, elev: [-30.0, 0.0, 30.0], range: 3.0, room: true}}
+  - {name: rl_c3, gamma: 0.995, crash_v: 2.0, w_approach: 10.0,
+     rays: {n_az: 16, elev: [-30.0, 0.0, 30.0], range: 3.0, room: true},
+     curriculum: [[0, [sparse]], [500000, [sparse, mid]], [1500000, [sparse, mid, dense]]]}
   # - {name: rl_rays24, rays: {n_az: 8, elev: [-30.0, 0.0, 30.0], range: 3.0}}  # coarser sensor
   # - {name: rl_near, w_near: 2.0}     # penalty below 0.3 m clearance (~ progress reward at 2 m/s)
   # - {name: rl_net256, net: [256, 256]}

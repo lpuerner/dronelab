@@ -181,12 +181,43 @@ Rolling the policy out in the environment shows why:
 - At 5 m/s the 3 m ray range is 0.6 s of look-ahead, too little to steer around a bar with the
   available tilt.
 
-Candidate fixes for a second run (not yet tried):
-- the proximity penalty that is already implemented (`w_near`);
-- a larger crash penalty and / or γ = 0.995;
-- a curriculum from sparse to dense maps, or a speed cap early in training.
+**Runs 2 and 3: reward from the literature, but invalid (the policy flew over the forest).**
+Both runs change the reward:
+- **Crash penalty grows with speed:** −20 − 2‖v‖², as in Zhao et al. 2024 (RA-L).
+- **Penalty on the speed towards the nearest bar** within 1 m (after Lee et al. 2026):
+  −10 · v_c · dt · (1 − gap / 1 m)². At contact it cancels the progress made at the same speed;
+  passing a bar costs nothing.
+- **Longer horizon:** γ = 0.995, about 4 s instead of 2 s.
+- **Run 3 only:** a curriculum, sparse maps up to 0.5 M steps, then also mid, from 1.5 M all
+  densities (after Sun et al. 2026).
+
+The environment now logs the sum of each reward term per episode (`terms/*` in
+`progress.csv`, plot below).
+
+Results (best validation success):
+
+| Run | Success | Checkpoint |
+|---|---|---|
+| Run 2 | 23 % | 2.8 M |
+| Run 3 | 12 % | 3.0 M |
+
+Bar contacts fell from 51 to 3–5 of 60. Flight logs of the best checkpoints show why:
+- **58–59 of 60 flights, and every success, climb to 3.5–4.5 m above the 3 m bars.** The arena
+  allows 5 m, and the RL environment had no ceiling, while the planners were limited to 2.7 m.
+- **37 and 50 of the failures** are a steep descent to the window at the end that crosses the
+  goal plane 0.3–0.7 m beside it.
+
+The runs therefore did not solve the task and are not compared with P. They are kept as a
+record (`rl_v2`, `rl_v3`).
+
+**Fix, for the next runs (`rl_c2`, `rl_c3`, not yet trained):**
+- Above the bars (3 m) is a crash, in training and in validation (`WithCeiling` in `run_spec`).
+- The rays also see floor and ceiling (`rays.room`).
+- The approach penalty also covers floor and ceiling.
 
 ![RL validation over training](results/rl/race_over_steps.png)
+
+![reward terms over training](results/rl/terms_over_steps.png)
 
 ## Limitations
 

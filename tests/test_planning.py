@@ -98,6 +98,50 @@ def test_ray_distances_match_the_bar_geometry():
                                           np.array([[0.0, 1.0, 0]]), 3.0)[0], 0.9)  # end cap
 
 
+def test_room_rays_and_ceiling():
+    from dronelab.planning.forest_env import CEILING, WithCeiling, room_ray_distances
+
+    o = np.array([0.0, 0.0, 1.0])
+    dirs = np.array([[0, 0, -1.0], [0, 0, 1.0], [1.0, 0, 0], [np.sqrt(0.75), 0, 0.5]])
+    assert np.allclose(room_ray_distances(o, dirs, 3.0), [1.0, 2.0, 3.0, 3.0])  # 4 m capped
+    assert np.isclose(room_ray_distances(o, dirs[3:], 5.0)[0], 4.0)  # (3 - 1) / sin 30 deg
+    room = WithCeiling(WALL)
+    assert np.isclose(room.distance(np.array([-2.0, 0.0, CEILING - 0.1])), 0.1)
+
+
+def test_nearest_bar_distance_and_direction():
+    d, u = WALL.nearest(np.array([-1.0, 0.2, 1.5]))
+    assert np.isclose(d, WALL.distance(np.array([-1.0, 0.2, 1.5])))
+    assert np.isclose(np.linalg.norm(u), 1.0) and u[0] > 0.9  # towards the bar at x = 0
+
+
+@pytest.mark.sim
+def test_forest_env_curriculum_and_crash_speed(monkeypatch):
+    from dronelab.planning import forest_env
+    from dronelab.planning.forest_env import ForestEnv
+
+    f = make_forest(40000, "sparse")
+    monkeypatch.setattr(forest_env, "_training_map", lambda i, d: (f.bars, f.start, f.goal))
+    cur = [[0, ["sparse"]], [100, ["sparse", "mid"]]]
+    env = ForestEnv(rays={"n_az": 4, "elev": [0.0], "range": 3.0}, curriculum=cur,
+                    n_envs=2, t0=90, crash_v=4.0, w_approach=10.0)
+    assert env.densities() == ["sparse"]
+    env.reset()
+    for _ in range(5):
+        env.step(np.zeros(4, np.float32))
+    assert env.densities() == ["sparse", "mid"]  # 90 + 2 x 5 steps
+    env.reset()
+    total, done, info = 0.0, False, {}
+    while not done:
+        _, r, te, tr, info = env.step(np.array([0.5, 0.0, 0.3, 0.0], np.float32))
+        total, done = total + r, te or tr
+    t = info["terms"]
+    parts = ("progress", "rate", "dact", "near", "approach", "goal", "crash")
+    assert np.isclose(total, sum(t[k] for k in parts))  # the logged terms add up to the reward
+    assert t["crashed"] == 0.0 or t["crash"] <= -20.0 - 4.0 * t["end_speed"] ** 2 + 1e-9
+    env.close()
+
+
 @pytest.mark.sim
 def test_forest_env_runs_and_is_deterministic(monkeypatch):
     from dronelab.planning import forest_env
