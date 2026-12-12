@@ -1,0 +1,79 @@
+{
+  "run": "rl_il2_s0",
+  "hp": {
+    "env": "forest",
+    "learning_rate": 0.0003,
+    "n_steps": 2048,
+    "batch_size": 256,
+    "n_epochs": 10,
+    "gamma": 0.995,
+    "gae_lambda": 0.95,
+    "clip_range": 0.2,
+    "ent_coef": 0.0,
+    "net": [
+      128,
+      128
+    ],
+    "log_std_init": -1.6,
+    "target_kl": 0.02,
+    "history": 4,
+    "rays": {
+      "n_az": 8,
+      "elev": [
+        0.0
+      ],
+      "range": 3.0,
+      "room": true,
+      "window": true,
+      "stack": 3,
+      "cam": {
+        "h_fov": 90.0,
+        "v_fov": 60.0,
+        "nx": 32,
+        "ny": 16
+      }
+    },
+    "w_near": 0.0,
+    "crash_v": 2.0,
+    "w_approach": 10.0,
+    "goal_bonus": 50.0,
+    "w_time": 2.0,
+    "timeout_penalty": 20.0,
+    "w_align": 10.0,
+    "cnn": true,
+    "curriculum": [
+      [
+        0,
+        [
+          "sparse"
+        ]
+      ],
+      [
+        1000000,
+        [
+          "sparse",
+          "mid"
+        ]
+      ],
+      [
+        2500000,
+        [
+          "sparse",
+          "mid",
+          "dense"
+        ]
+      ]
+    ],
+    "init_from": "projects/planning/results/rl/rl_il2_s0/il"
+  },
+  "seed": 0,
+  "randomize": false,
+  "steps": 4000000,
+  "wall_h": 5.0125787282652325,
+  "cpu_h": 10.025157456530465,
+  "steps_per_s": 221.66457054244563,
+  "success": 0.6666666666666666,
+  "lap_median": 4.593749999999999,
+  "crash_rate": 0.3333333333333333,
+  "J": 6.573942575515461
+}

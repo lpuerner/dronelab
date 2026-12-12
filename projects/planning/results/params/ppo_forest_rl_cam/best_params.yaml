@@ -1,0 +1,20 @@
+J: 9.234572391526155
+crash_rate: 0.9
+history: 4
+lap_median: 4.604166666666666
+model: projects/planning/results/rl/rl_cam_s0/best_model.zip
+rays:
+  cam:
+    h_fov: 90.0
+    nx: 32
+    ny: 16
+    v_fov: 60.0
+  elev:
+  - 0.0
+  n_az: 8
+  range: 3.0
+  room: true
+run: rl_cam_s0
+steps: 4700000
+success: 0.1
+vecnormalize: projects/planning/results/rl/rl_cam_s0/best_vecnormalize.pkl

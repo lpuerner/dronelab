@@ -41,11 +41,38 @@ ablation:
   # runs 2 and 3 flew over the forest (no ceiling then): ceiling at 3 m added, repeated as
   # rl_c2 / rl_c3 with rays that also see floor and ceiling (room) and the approach penalty
   # on them; rl_c3 only if rl_c2 improves on run 1 but stays below 95 %
-  - {name: rl_c2, gamma: 0.995, crash_v: 2.0, w_approach: 10.0,
+  - {name: rl_c2, gamma: 0.995, crash_v: 2.0, w_approach: 10.0, steps: 6000000,
      rays: {n_az: 16, elev: [-30.0, 0.0, 30.0], range: 3.0, room: true}}
   - {name: rl_c3, gamma: 0.995, crash_v: 2.0, w_approach: 10.0,
      rays: {n_az: 16, elev: [-30.0, 0.0, 30.0], range: 3.0, room: true},
      curriculum: [[0, [sparse]], [500000, [sparse, mid]], [1500000, [sparse, mid, dense]]]}
+  # rl_c2 was blind: 0.5 s before a bar hit 62 % of the hit bars fell between the 48 rays
+  # (22.5 deg / 30 deg gaps, bars 10-30 cm thick). Forward depth camera 90 x 60 deg with
+  # 32 x 16 rays (~3 x 4 deg) plus a coarse ring of 8 rays around (side / back ToF-like)
+  - {name: rl_cam, gamma: 0.995, crash_v: 2.0, w_approach: 10.0, steps: 10000000,
+     rays: {n_az: 8, elev: [0.0], range: 3.0, room: true,
+            cam: {h_fov: 90.0, v_fov: 60.0, nx: 32, ny: 16}}}
+  # rl_cam saw the bars but still flew into them, missed the window or hovered in front of it
+  # (time-out cost nothing). rl_il: imitation start (DAgger from the P planner + PID cascade,
+  # projects/planning/scripts/rl_imitation.py), then PPO with the rays also seeing the goal
+  # wall, goal bonus 50, time penalty, time-out penalty, pull to the window centre in the last
+  # metre, curriculum, and a smaller exploration noise so PPO does not wash out the start
+  - {name: rl_il, gamma: 0.995, crash_v: 2.0, w_approach: 10.0, steps: 6000000,
+     goal_bonus: 50.0, w_time: 2.0, timeout_penalty: 20.0, w_align: 10.0, log_std_init: -1.6,
+     rays: {n_az: 8, elev: [0.0], range: 3.0, room: true, window: true,
+            cam: {h_fov: 90.0, v_fov: 60.0, nx: 32, ny: 16}},
+     curriculum: [[0, [sparse]], [1000000, [sparse, mid]], [2500000, [sparse, mid, dense]]],
+     init_from: projects/planning/results/rl/rl_il_s0/il}
+  # rl_il: the student alone reached 5 % after DAgger (the map expert's choices depend on bars
+  # the camera never saw; the MLP learns their average). rl_il2: local expert (plans only on the
+  # bars the rays have seen, re-plans on a new one), CNN on a stack of the last 3 camera images,
+  # DAgger with beta falling in steps of 0.1
+  - {name: rl_il2, gamma: 0.995, crash_v: 2.0, w_approach: 10.0, steps: 4000000,
+     goal_bonus: 50.0, w_time: 2.0, timeout_penalty: 20.0, w_align: 10.0, log_std_init: -1.6,
+     cnn: true, rays: {n_az: 8, elev: [0.0], range: 3.0, room: true, window: true, stack: 3,
+                       cam: {h_fov: 90.0, v_fov: 60.0, nx: 32, ny: 16}},
+     curriculum: [[0, [sparse]], [1000000, [sparse, mid]], [2500000, [sparse, mid, dense]]],
+     init_from: projects/planning/results/rl/rl_il2_s0/il}
   # - {name: rl_rays24, rays: {n_az: 8, elev: [-30.0, 0.0, 30.0], range: 3.0}}  # coarser sensor
   # - {name: rl_near, w_near: 2.0}     # penalty below 0.3 m clearance (~ progress reward at 2 m/s)
   # - {name: rl_net256, net: [256, 256]}

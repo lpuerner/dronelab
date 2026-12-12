@@ -109,6 +109,49 @@ def test_room_rays_and_ceiling():
     assert np.isclose(room.distance(np.array([-2.0, 0.0, CEILING - 0.1])), 0.1)
 
 
+def test_forward_camera_rays():
+    from dronelab.planning.forest_env import RAYS, obs_dim, ray_dirs, sensor_dirs
+
+    old = ray_dirs(RAYS["n_az"], RAYS["elev"])
+    assert old.shape == (48, 3) and np.allclose(old, sensor_dirs(RAYS))  # unchanged without cam
+    cam = {"h_fov": 90.0, "v_fov": 60.0, "nx": 32, "ny": 16}
+    d = sensor_dirs({"n_az": 8, "elev": [0.0], "cam": cam})
+    assert d.shape == (8 + 512, 3) and np.allclose(np.linalg.norm(d, axis=1), 1.0)
+    grid = d[8:]
+    assert grid[:, 0].min() > np.cos(np.radians(45)) * np.cos(np.radians(30)) - 1e-9  # forward
+    assert np.isclose(np.degrees(np.arcsin(grid[:, 2])).max(), 30.0)
+    assert obs_dim({"n_az": 8, "elev": [0.0], "cam": cam}, 0) - obs_dim(RAYS, 0) == 520 - 48
+
+
+def test_camera_stack_and_cnn_image_index():
+    from dronelab.planning.forest_env import BASE_DIM, CamStack, obs_dim
+    from dronelab.planning.forest_net import image_index
+
+    rays = {"n_az": 2, "elev": [0.0], "stack": 3, "cam": {"h_fov": 90.0, "v_fov": 60.0,
+                                                           "nx": 4, "ny": 2}}
+    st, base = CamStack(rays), 3 + 2 + 8
+    o1, o2 = np.arange(base, dtype=np.float32), np.arange(base, dtype=np.float32) + 100
+    a = st(o1)
+    assert np.array_equal(a[base:], np.tile(o1[5:13], 2))  # fresh: repeats the current image
+    b = st(o2)
+    assert np.array_equal(b[base:], np.concatenate([o1[5:13], o1[5:13]]))
+    assert obs_dim(rays, 0) == BASE_DIM + 2 + 8 + 2 * 8  # base, ring, camera, two old images
+    idx = image_index(rays, len(b))
+    assert idx.shape == (3, 2, 4) and np.array_equal(np.sort(idx[0].ravel()), np.arange(5, 13))
+    assert np.array_equal(np.sort(idx[1:].ravel()), np.arange(base, len(b)))
+
+
+def test_window_rays_see_the_goal_wall_not_the_opening():
+    from dronelab.planning.forest_env import window_ray_distances
+
+    goal = np.array([3.5, 0.0, 1.5])
+    dirs = np.array([[1.0, 0, 0], [np.sqrt(0.5), np.sqrt(0.5), 0], [-1.0, 0, 0]])
+    d = window_ray_distances(np.array([2.5, 0.0, 1.5]), dirs, goal, 3.0)
+    assert d[0] == 3.0  # straight through the window: nothing
+    assert np.isclose(d[1], np.sqrt(2.0))  # hits the wall 1 m beside the window
+    assert d[2] == 3.0  # away from the wall
+
+
 def test_nearest_bar_distance_and_direction():
     d, u = WALL.nearest(np.array([-1.0, 0.2, 1.5]))
     assert np.isclose(d, WALL.distance(np.array([-1.0, 0.2, 1.5])))
@@ -136,7 +179,8 @@ def test_forest_env_curriculum_and_crash_speed(monkeypatch):
         _, r, te, tr, info = env.step(np.array([0.5, 0.0, 0.3, 0.0], np.float32))
         total, done = total + r, te or tr
     t = info["terms"]
-    parts = ("progress", "rate", "dact", "near", "approach", "goal", "crash")
+    parts = ("progress", "rate", "dact", "near", "approach", "goal", "crash", "time", "align",
+             "timeout")
     assert np.isclose(total, sum(t[k] for k in parts))  # the logged terms add up to the reward
     assert t["crashed"] == 0.0 or t["crash"] <= -20.0 - 4.0 * t["end_speed"] ** 2 + 1e-9
     env.close()

@@ -1,0 +1,48 @@
+{
+  "run": "rl_cam_s0",
+  "hp": {
+    "env": "forest",
+    "learning_rate": 0.0003,
+    "n_steps": 2048,
+    "batch_size": 256,
+    "n_epochs": 10,
+    "gamma": 0.995,
+    "gae_lambda": 0.95,
+    "clip_range": 0.2,
+    "ent_coef": 0.0,
+    "net": [
+      128,
+      128
+    ],
+    "log_std_init": -1.0,
+    "target_kl": 0.02,
+    "history": 4,
+    "rays": {
+      "n_az": 8,
+      "elev": [
+        0.0
+      ],
+      "range": 3.0,
+      "room": true,
+      "cam": {
+        "h_fov": 90.0,
+        "v_fov": 60.0,
+        "nx": 32,
+        "ny": 16
+      }
+    },
+    "w_near": 0.0,
+    "crash_v": 2.0,
+    "w_approach": 10.0
+  },
+  "seed": 0,
+  "randomize": false,
+  "steps": 10000000,
+  "wall_h": 10.099304449823167,
+  "cpu_h": 20.198608899646334,
+  "steps_per_s": 275.0464441961065,
+  "success": 0.06666666666666667,
+  "lap_median": 8.333333333333332,
+  "crash_rate": 0.6833333333333333,
+  "J": 9.619086317590357
+}

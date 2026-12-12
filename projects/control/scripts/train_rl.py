@@ -40,7 +40,9 @@ def _make_env(rank: int, randomize: bool, stream: int, hp: dict, n_envs: int = 1
         return ForestEnv(rank=rank, stream=stream, randomize=randomize, rays=hp.get("rays"),
                          history=hp.get("history", 0), w_near=hp.get("w_near", 0.0),
                          crash_v=hp.get("crash_v", 0.0), w_approach=hp.get("w_approach", 0.0),
-                         curriculum=hp.get("curriculum"), n_envs=n_envs, t0=t0)
+                         curriculum=hp.get("curriculum"), n_envs=n_envs, t0=t0,
+                         **{k: hp[k] for k in ("goal_bonus", "w_time", "timeout_penalty",
+                                               "w_align") if k in hp})
     if hp.get("env") == "gates":
         from dronelab.autonomy.gate_env import GateEnv
 
@@ -58,6 +60,14 @@ def _lr(hp: dict):
     shortcut: after a resume the decay restarts from the full rate, fine for uninterrupted runs."""
     lr = hp["learning_rate"]
     return (lambda progress_remaining: lr * progress_remaining) if hp.get("lr_linear") else lr
+
+
+def _policy_kwargs(hp: dict) -> dict:
+    if hp.get("cnn"):  # forest policy with a CNN on the camera images
+        from dronelab.planning.forest_net import policy_kwargs
+
+        return policy_kwargs(hp)
+    return {"net_arch": list(hp["net"]), "log_std_init": hp["log_std_init"]}
 
 
 def _hp(cfg: dict, variant: dict) -> dict:
@@ -100,7 +110,17 @@ def train(cfg: dict, run: str, hp: dict, steps: int, seed: int, randomize: bool)
             batch_size=hp["batch_size"], n_epochs=hp["n_epochs"], gamma=hp["gamma"],
             gae_lambda=hp["gae_lambda"], clip_range=hp["clip_range"], ent_coef=hp["ent_coef"],
             use_sde=hp.get("use_sde", False), sde_sample_freq=hp.get("sde_sample_freq", -1),
-            policy_kwargs={"net_arch": list(hp["net"]), "log_std_init": hp["log_std_init"]})
+            policy_kwargs=_policy_kwargs(hp))
+        if hp.get("init_from"):  # start from an imitation policy (planning rl_imitation.py)
+            import pickle
+
+            src = Path(hp["init_from"])
+            model.policy.load_state_dict(PPO.load(src / "model.zip", device="cpu")
+                                         .policy.state_dict())
+            with open(src / "vecnormalize.pkl", "rb") as f:
+                norm = pickle.load(f)
+            venv.obs_rms, venv.ret_rms = norm.obs_rms, norm.ret_rms
+            print(f"[{run}] initialised from {src}", flush=True)
     log = out / "progress.csv"  # SB3's csv logger overwrites it: keep the rows up to the resume
     old = [r for r in csv.DictReader(log.open())
            if int(r["time/total_timesteps"]) <= model.num_timesteps] if log.exists() else []

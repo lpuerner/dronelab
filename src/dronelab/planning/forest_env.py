@@ -14,8 +14,9 @@ loop).
 
 The policy does not get the map or a path. It sees what an ideal depth sensor on board would
 measure: ``n_az`` x ``len(elev)`` rays in the yaw frame (azimuths evenly around, elevations in
-degrees), distance to the first bar surface (with ``room: true`` also floor and ceiling),
-capped at ``range`` and divided by it. Observation:
+degrees; with ``cam`` also a forward depth camera, see :func:`ray_dirs`), distance to the first
+bar surface (with ``room: true`` also floor and ceiling), capped at ``range`` and divided by it.
+Observation:
 goal centre relative to the drone (body frame), rays, body velocity, attitude (first two columns
 of R), body rates, height, last action; optionally the last ``history`` steps of body velocity
 and action (:class:`~dronelab.autonomy.gate_env.History`), so a later disturbance study can
@@ -32,6 +33,13 @@ second run (literature in the planning README):
   speed when ``w_approach`` = ``W_PROG``; with ``rays.room`` floor and ceiling count as well;
 - ``curriculum``: [[from_step, [densities]], ...], the densities drawn for training from that
   total step on (validation always flies all three).
+Options of the imitation run (``rl_il``): ``rays.window``: the rays also see the goal wall (the
+goal plane outside the window, crossing it there is a crash); ``goal_bonus`` instead of
+``GOAL_BONUS``; ``w_time``: - ``w_time`` per second; ``timeout_penalty`` at the time limit;
+``w_align``: potential-based pull towards the window centre in the last ``D_ALIGN`` before the
+goal plane, Phi = -``w_align`` x max(0, 1 - (x_goal - x) / ``D_ALIGN``) x |lateral offset|.
+``rays.stack``: the camera images of the last ``stack`` steps (:class:`CamStack`), for the CNN
+policy (``dronelab.planning.forest_net``).
 """
 
 from __future__ import annotations
@@ -62,25 +70,68 @@ W_PROG, GOAL_BONUS, CRASH_PENALTY = 10.0, 5.0, 20.0
 W_RATE, W_DACT = 0.002, 0.05
 D_NEAR = 0.30  # [m] clearance below which the optional proximity penalty starts
 D_APPROACH = 1.0  # [m] gap (clearance - drone radius) below which approaching a bar is penalised
+D_ALIGN = 1.0  # [m] before the goal plane: ``w_align`` pulls towards the window centre
 CEILING = 3.0  # [m] top of the bars and of the flight space: higher is a crash (``ceiling``)
 RAYS = {"n_az": 16, "elev": [-30.0, 0.0, 30.0], "range": 3.0}
 BASE_DIM = 3 + 3 + 6 + 3 + 1 + 4  # goal, velocity, attitude, rates, height, last action
 
 
-def ray_dirs(n_az: int, elev: list[float]) -> np.ndarray:
-    """(n_az * len(elev), 3) unit rays in the yaw frame."""
+def ray_dirs(n_az: int, elev: list[float], cam: dict | None = None) -> np.ndarray:
+    """Unit rays in the yaw frame: ``n_az`` x ``len(elev)`` evenly around, plus (``cam``) a
+    forward depth camera of ``nx`` x ``ny`` rays over ``h_fov`` x ``v_fov`` degrees."""
     az = np.arange(n_az) * 2 * np.pi / n_az
     el = np.radians(elev)
-    a, e = np.meshgrid(az, el, indexing="ij")
-    return np.stack([np.cos(e) * np.cos(a), np.cos(e) * np.sin(a), np.sin(e)], -1).reshape(-1, 3)
+    if cam:
+        h, v = np.radians(cam["h_fov"]) / 2, np.radians(cam["v_fov"]) / 2
+        az = np.concatenate([az, np.linspace(-h, h, cam["nx"])])
+        el = np.concatenate([el, np.linspace(-v, v, cam["ny"])])
+    ring = [(a, e) for a in az[:n_az] for e in el[:len(elev)]]
+    grid = [(a, e) for a in az[n_az:] for e in el[len(elev):]]
+    a, e = np.array(ring + grid).T
+    return np.stack([np.cos(e) * np.cos(a), np.cos(e) * np.sin(a), np.sin(e)], -1)
+
+
+def sensor_dirs(rays: dict) -> np.ndarray:
+    return ray_dirs(rays["n_az"], rays["elev"], rays.get("cam"))
+
+
+def n_cam(rays: dict) -> int:
+    c = rays.get("cam")
+    return c["nx"] * c["ny"] if c else 0
 
 
 def obs_dim(rays: dict, history: int) -> int:
-    return BASE_DIM + rays["n_az"] * len(rays["elev"]) + HIST_FEATURES * history
+    return (BASE_DIM + len(sensor_dirs(rays)) + HIST_FEATURES * history
+            + n_cam(rays) * (int(rays.get("stack", 1)) - 1))
+
+
+class CamStack:
+    """Appends the camera images of the previous ``stack - 1`` steps (newest first) to the
+    observation (after the history); right after ``reset`` they repeat the current image."""
+
+    def __init__(self, rays: dict):
+        self.k, self.n = int(rays.get("stack", 1)) - 1, n_cam(rays)
+        self.at = 3 + rays["n_az"] * len(rays["elev"])  # camera image after goal + ring rays
+        self.buf = np.zeros((max(self.k, 0), self.n), np.float32)
+        self.fresh = True
+
+    def reset(self) -> None:
+        self.fresh = True
+
+    def __call__(self, obs: np.ndarray) -> np.ndarray:
+        if self.k <= 0:
+            return obs
+        img = obs[self.at:self.at + self.n]
+        if self.fresh:
+            self.buf[:], self.fresh = img, False
+        out = np.concatenate([obs, self.buf.ravel()])
+        self.buf = np.roll(self.buf, 1, axis=0)
+        self.buf[0] = img
+        return out
 
 
 def make_history(rays: dict, history: int) -> History:
-    return History(history, vel_at=3 + rays["n_az"] * len(rays["elev"]))
+    return History(history, vel_at=3 + len(sensor_dirs(rays)))
 
 
 def room_ray_distances(origin: np.ndarray, dirs: np.ndarray, max_range: float) -> np.ndarray:
@@ -91,11 +142,25 @@ def room_ray_distances(origin: np.ndarray, dirs: np.ndarray, max_range: float) -
     return np.minimum(np.maximum(t, 0.0), max_range)
 
 
+def window_ray_distances(origin: np.ndarray, dirs: np.ndarray, goal: np.ndarray,
+                         max_range: float) -> np.ndarray:
+    """Distance along each unit ray to the goal wall: the plane x = goal x outside the window
+    (rays through the window opening see nothing)."""
+    gate = goal_gate(goal)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        t = (goal[0] - origin[0]) / dirs[:, 0]
+        q = origin + t[:, None] * dirs
+        inside = ((np.abs(q[:, 1] - goal[1]) < gate.width / 2)
+                  & (np.abs(q[:, 2] - goal[2]) < gate.height / 2))
+        hit = (dirs[:, 0] > 0) & (t >= 0) & ~inside
+    return np.where(hit, np.minimum(t, max_range), max_range)
+
+
 def forest_observation(s: DroneState, bars: Bars, goal: np.ndarray, dirs: np.ndarray,
                        max_range: float, last_action: np.ndarray,
-                       room: bool = False) -> np.ndarray:
+                       room: bool = False, window: bool = False) -> np.ndarray:
     """Observation of the forest policy, shared by the environment and the benchmark wrapper
-    (``room``: the rays also see floor and ceiling)."""
+    (``room``: the rays also see floor and ceiling, ``window``: the goal wall)."""
     R = quat_to_rot(s.quat)
     c, sn = np.cos(s.rpy[2]), np.sin(s.rpy[2])
     yaw = np.array([[c, -sn, 0.0], [sn, c, 0.0], [0.0, 0.0, 1.0]])
@@ -103,6 +168,8 @@ def forest_observation(s: DroneState, bars: Bars, goal: np.ndarray, dirs: np.nda
     rays = bars.ray_distances(origin, d, max_range)
     if room:
         rays = np.minimum(rays, room_ray_distances(origin, d, max_range))
+    if window:
+        rays = np.minimum(rays, window_ray_distances(origin, d, goal, max_range))
     rays = rays / max_range
     return np.concatenate([R.T @ (goal - s.pos), rays, R.T @ s.vel, R[:, :2].T.ravel(),
                            R.T @ s.ang_vel, [s.pos[2]], last_action]).astype(np.float32)
@@ -156,12 +223,17 @@ class ForestEnv(TrackingEnv):
     def __init__(self, rank: int = 0, stream: int = 0, seed0: int = SEED0,
                  rays: dict | None = None, history: int = 0, w_near: float = 0.0,
                  crash_v: float = 0.0, w_approach: float = 0.0,
-                 curriculum: list | None = None, n_envs: int = 1, t0: int = 0, **kw):
+                 curriculum: list | None = None, n_envs: int = 1, t0: int = 0,
+                 goal_bonus: float = GOAL_BONUS, w_time: float = 0.0,
+                 timeout_penalty: float = 0.0, w_align: float = 0.0, **kw):
         super().__init__(rank=rank, stream=stream, seed0=seed0, **kw)
         self.rays = {**RAYS, **(rays or {})}
-        self.dirs = ray_dirs(self.rays["n_az"], self.rays["elev"])
+        self.dirs = sensor_dirs(self.rays)
         self.hist = make_history(self.rays, history)
+        self.stack = CamStack(self.rays)
         self.w_near, self.crash_v, self.w_approach = w_near, crash_v, w_approach
+        self.goal_bonus, self.w_time = goal_bonus, w_time
+        self.timeout_penalty, self.w_align = timeout_penalty, w_align
         self.curriculum = curriculum or [[0, list(DENSITIES)]]
         # total training steps ~ t0 (resume point) + all envs stepping in lockstep
         self.n_envs, self.t0_steps, self.own_steps = n_envs, t0, 0
@@ -177,13 +249,20 @@ class ForestEnv(TrackingEnv):
         self.density = ds[int(rng.integers(len(ds)))]
         i = int(rng.integers(N_SEEDS))
         self.bars, start, self.goal = _training_map(i, self.density)
+        self.map_seed = SEED0 + i  # make_forest(map_seed, density) is this map (imitation expert)
         self.course = goal_course(self.seed0 + i, self.density, start, self.goal)
         self.gate, self.t0 = goal_gate(self.goal), 0.0
 
     def _obs(self, s: DroneState) -> np.ndarray:
-        return self.hist(forest_observation(s, self.bars, self.goal, self.dirs,
+        return self.stack(self.hist(forest_observation(s, self.bars, self.goal, self.dirs,
                                             self.rays["range"], self.act_map.a_f,
-                                            self.rays.get("room", False)))
+                                            self.rays.get("room", False),
+                                            self.rays.get("window", False))))
+
+    def _align(self, p: np.ndarray) -> float:
+        """Potential of the ``w_align`` shaping term."""
+        ramp = max(0.0, 1.0 - (self.goal[0] - p[0]) / D_ALIGN) if p[0] < self.goal[0] else 0.0
+        return -self.w_align * ramp * float(np.linalg.norm(p[1:] - self.goal[1:]))
 
     def _nearest(self, p: np.ndarray, d: float, u: np.ndarray) -> tuple[float, np.ndarray]:
         """Clearance to and direction of the nearest surface for the approach penalty: the bar
@@ -206,11 +285,13 @@ class ForestEnv(TrackingEnv):
         self.state = self.be.reset(p0, seed=ep_seed, init_rpy=rpy0, init_vel=v0)
         self.act_map.reset()
         self.hist.reset()
+        self.stack.reset()
         self.k = 0
         self.ep_terms = {}
         self.n_steps = int(self.course.duration / self.dt)
         self.last_action = np.zeros(self.act_map.n, np.float32)
         self.d_prev = float(np.linalg.norm(self.goal - self.state.pos))
+        self.phi_prev = self._align(self.state.pos)
         return self._obs(self.be.observe()), {}
 
     def step(self, action):
@@ -231,7 +312,10 @@ class ForestEnv(TrackingEnv):
                  "near": -self.w_near * max(0.0, D_NEAR - clearance),
                  "approach": -self.w_approach * max(0.0, float(s.vel @ toward)) * self.dt
                  * max(0.0, 1.0 - gap / D_APPROACH) ** 2,
-                 "goal": 0.0, "crash": 0.0}
+                 "goal": 0.0, "crash": 0.0, "time": -self.w_time * self.dt,
+                 "align": 0.0, "timeout": 0.0}
+        phi = self._align(s.pos)
+        terms["align"], self.phi_prev = phi - self.phi_prev, phi
         self.d_prev, self.last_action = d, a
         crash = check_crash(self.k * self.dt, s.pos, s.rpy, self.arena)
         if not crash and clearance < DRONE_RADIUS:
@@ -243,11 +327,13 @@ class ForestEnv(TrackingEnv):
         if cross is not None and not reached:
             crash = "goal_missed"
         if reached:
-            terms["goal"] = GOAL_BONUS
+            terms["goal"] = self.goal_bonus
         if crash:
             terms["crash"] = -CRASH_PENALTY - self.crash_v * float(s.vel @ s.vel)
         terminated = bool(crash) or reached
         truncated = not terminated and self.k >= self.n_steps
+        if truncated:
+            terms["timeout"] = -self.timeout_penalty
         for k, v in terms.items():
             self.ep_terms[k] = self.ep_terms.get(k, 0.0) + v
         info = {"crash": crash, "reached": reached}
