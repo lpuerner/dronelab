@@ -67,12 +67,24 @@ ablation:
   # the camera never saw; the MLP learns their average). rl_il2: local expert (plans only on the
   # bars the rays have seen, re-plans on a new one), CNN on a stack of the last 3 camera images,
   # DAgger with beta falling in steps of 0.1
-  - {name: rl_il2, gamma: 0.995, crash_v: 2.0, w_approach: 10.0, steps: 4000000,
+  # (4 M steps: 75 % validation, still rising; continued to 7.5 M, also the control run of rl_il3)
+  - {name: rl_il2, gamma: 0.995, crash_v: 2.0, w_approach: 10.0, steps: 7500000,
      goal_bonus: 50.0, w_time: 2.0, timeout_penalty: 20.0, w_align: 10.0, log_std_init: -1.6,
      cnn: true, rays: {n_az: 8, elev: [0.0], range: 3.0, room: true, window: true, stack: 3,
                        cam: {h_fov: 90.0, v_fov: 60.0, nx: 32, ny: 16}},
      curriculum: [[0, [sparse]], [1000000, [sparse, mid]], [2500000, [sparse, mid, dense]]],
      init_from: projects/planning/results/rl/rl_il2_s0/il}
+  # rl_il2 crash diagnosis: 14 of 35 failures are sideways hits at the forest exit, on bars
+  # outside the +-45 deg camera (the policy keeps the experts' fixed yaw). rl_il3: as rl_il2, the
+  # yaw-rate action replaced by a law that turns the camera along the flight direction, started
+  # from the rl_il2 4 M checkpoint (data/rl_init/rl_il2_4m, a copy of
+  # data/rl_checkpoints/rl/rl_il2_s0/model_4000000_steps.*), all densities from the start
+  - {name: rl_il3, gamma: 0.995, crash_v: 2.0, w_approach: 10.0, steps: 7000000,
+     goal_bonus: 50.0, w_time: 2.0, timeout_penalty: 20.0, w_align: 10.0, log_std_init: -1.6,
+     cnn: true, yaw_follow: 3.0,
+     rays: {n_az: 8, elev: [0.0], range: 3.0, room: true, window: true, stack: 3,
+            cam: {h_fov: 90.0, v_fov: 60.0, nx: 32, ny: 16}},
+     init_from: data/rl_init/rl_il2_4m}
   # - {name: rl_rays24, rays: {n_az: 8, elev: [-30.0, 0.0, 30.0], range: 3.0}}  # coarser sensor
   # - {name: rl_near, w_near: 2.0}     # penalty below 0.3 m clearance (~ progress reward at 2 m/s)
   # - {name: rl_net256, net: [256, 256]}

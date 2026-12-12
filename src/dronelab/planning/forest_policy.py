@@ -19,6 +19,7 @@ from dronelab.planning.forest_env import (
     forest_of,
     make_history,
     sensor_dirs,
+    yaw_follow,
 )
 
 
@@ -31,6 +32,7 @@ class PPOForestController(PPOController):
         self.dirs = sensor_dirs(self.rays)
         self.hist = make_history(self.rays, int(g.get("history", 0)))  # before super().reset
         self.stack = CamStack(self.rays)
+        self.yaw_gain = float(g.get("yaw_follow", 0.0))
         super().__init__(params, ctrl_dt, gains)
 
     def reset(self) -> None:
@@ -54,5 +56,7 @@ class PPOForestController(PPOController):
         obs = np.clip((obs - self.mean) / self.std, -self.clip, self.clip)
         a, _ = self.model.predict(obs.astype(np.float32), deterministic=True)
         self.last_action = np.clip(a, -1.0, 1.0).astype(np.float32)
+        if self.yaw_gain:
+            self.last_action = yaw_follow(self.last_action, state, f.goal, self.yaw_gain)
         self.k += 1
         return self.act_map(self.last_action, state, ref)

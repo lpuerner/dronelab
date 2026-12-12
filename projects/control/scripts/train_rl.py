@@ -42,7 +42,7 @@ def _make_env(rank: int, randomize: bool, stream: int, hp: dict, n_envs: int = 1
                          crash_v=hp.get("crash_v", 0.0), w_approach=hp.get("w_approach", 0.0),
                          curriculum=hp.get("curriculum"), n_envs=n_envs, t0=t0,
                          **{k: hp[k] for k in ("goal_bonus", "w_time", "timeout_penalty",
-                                               "w_align") if k in hp})
+                                               "w_align", "yaw_follow") if k in hp})
     if hp.get("env") == "gates":
         from dronelab.autonomy.gate_env import GateEnv
 
@@ -180,7 +180,8 @@ def validate(out: Path, hp: dict) -> dict:
 
     gains = {"model": str(out / "model.zip"), "vecnormalize": str(out / "vecnormalize.pkl"),
              "action_tau": hp.get("action_tau", 0.0), "residual": hp.get("residual", 0.0),
-             "history": hp.get("history", 0), "rays": hp.get("rays")}
+             "history": hp.get("history", 0), "rays": hp.get("rays"),
+             "yaw_follow": hp.get("yaw_follow", 0.0)}
     if hp.get("env") == "forest":
         from dronelab.planning.forest_env import forest_score, validation_specs
 

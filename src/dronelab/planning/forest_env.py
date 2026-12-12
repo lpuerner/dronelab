@@ -52,7 +52,7 @@ import gymnasium as gym
 import numpy as np
 
 from dronelab.autonomy.gate_env import HIST_FEATURES, History
-from dronelab.control.rl_env import TrackingEnv
+from dronelab.control.rl_env import MAX_RATE, TrackingEnv
 from dronelab.core.backends.base import DroneState
 from dronelab.core.config import DisturbanceConfig, InitNoiseConfig
 from dronelab.core.eval.parallel import EpisodeSpec
@@ -70,6 +70,7 @@ W_PROG, GOAL_BONUS, CRASH_PENALTY = 10.0, 5.0, 20.0
 W_RATE, W_DACT = 0.002, 0.05
 D_NEAR = 0.30  # [m] clearance below which the optional proximity penalty starts
 D_APPROACH = 1.0  # [m] gap (clearance - drone radius) below which approaching a bar is penalised
+V_YAW = 0.5  # [m/s] ``yaw_follow``: below this speed the camera turns towards the goal
 D_ALIGN = 1.0  # [m] before the goal plane: ``w_align`` pulls towards the window centre
 CEILING = 3.0  # [m] top of the bars and of the flight space: higher is a crash (``ceiling``)
 RAYS = {"n_az": 16, "elev": [-30.0, 0.0, 30.0], "range": 3.0}
@@ -175,6 +176,19 @@ def forest_observation(s: DroneState, bars: Bars, goal: np.ndarray, dirs: np.nda
                            R.T @ s.ang_vel, [s.pos[2]], last_action]).astype(np.float32)
 
 
+def yaw_follow(a: np.ndarray, s: DroneState, goal: np.ndarray, gain: float) -> np.ndarray:
+    """Replace the yaw-rate action so the forward camera looks along the horizontal flight
+    direction (towards the goal below ``V_YAW``); ``gain`` [1/s] on the heading error.
+    shortcut: flying backwards faster than V_YAW turns the drone round; add hysteresis if the
+    policy brakes that hard."""
+    v = np.asarray(s.vel[:2], float)
+    d = v if np.hypot(*v) > V_YAW else (np.asarray(goal) - s.pos)[:2]
+    err = (np.arctan2(d[1], d[0]) - s.rpy[2] + np.pi) % (2 * np.pi) - np.pi
+    a = np.array(a, np.float32)
+    a[3] = np.clip(gain * err / MAX_RATE[2], -1.0, 1.0)
+    return a
+
+
 class WithCeiling:
     """Obstacles of a policy flight for ``run_episode``: the bars and the ceiling (closer than
     ``DRONE_RADIUS`` to either is a crash, reported as ``obstacle``)."""
@@ -225,7 +239,8 @@ class ForestEnv(TrackingEnv):
                  crash_v: float = 0.0, w_approach: float = 0.0,
                  curriculum: list | None = None, n_envs: int = 1, t0: int = 0,
                  goal_bonus: float = GOAL_BONUS, w_time: float = 0.0,
-                 timeout_penalty: float = 0.0, w_align: float = 0.0, **kw):
+                 timeout_penalty: float = 0.0, w_align: float = 0.0, yaw_follow: float = 0.0,
+                 **kw):
         super().__init__(rank=rank, stream=stream, seed0=seed0, **kw)
         self.rays = {**RAYS, **(rays or {})}
         self.dirs = sensor_dirs(self.rays)
@@ -234,6 +249,7 @@ class ForestEnv(TrackingEnv):
         self.w_near, self.crash_v, self.w_approach = w_near, crash_v, w_approach
         self.goal_bonus, self.w_time = goal_bonus, w_time
         self.timeout_penalty, self.w_align = timeout_penalty, w_align
+        self.yaw_follow = yaw_follow  # gain [1/s], 0: the policy turns itself
         self.curriculum = curriculum or [[0, list(DENSITIES)]]
         # total training steps ~ t0 (resume point) + all envs stepping in lockstep
         self.n_envs, self.t0_steps, self.own_steps = n_envs, t0, 0
@@ -297,7 +313,10 @@ class ForestEnv(TrackingEnv):
     def step(self, action):
         a = np.clip(np.asarray(action, np.float32), -1.0, 1.0)
         p0 = self.state.pos.copy()
-        rpm = self.act_map(a, self.be.observe())
+        seen = self.be.observe()
+        if self.yaw_follow:
+            a = yaw_follow(a, seen, self.goal, self.yaw_follow)
+        rpm = self.act_map(a, seen)
         self.state = self.be.step(rpm)
         self.k += 1
         self.own_steps += 1

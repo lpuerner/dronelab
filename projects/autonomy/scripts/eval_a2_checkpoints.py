@@ -81,7 +81,8 @@ def _hp(cfg: dict, run: str) -> dict:
     """Observation settings of a run (history length, rays) for its policy wrapper."""
     info = Path(cfg["out"]) / run / "info.json"
     hp = json.loads(info.read_text())["hp"] if info.exists() else cfg["base"]
-    return {"history": hp.get("history", 0), "rays": hp.get("rays")}
+    return {"history": hp.get("history", 0), "rays": hp.get("rays"),
+            "yaw_follow": hp.get("yaw_follow", 0.0)}
 
 
 def _task(cfg: dict):

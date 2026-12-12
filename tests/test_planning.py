@@ -206,3 +206,20 @@ def test_forest_env_runs_and_is_deterministic(monkeypatch):
     assert np.array_equal(runs[0][0], runs[1][0])
     assert all(np.array_equal(a[0], b[0]) and a[1] == b[1]
                for a, b in zip(runs[0][1], runs[1][1], strict=True))
+
+
+def test_yaw_follow_turns_camera_along_flight_direction():
+    # yaw-rate action points the camera along the horizontal velocity, towards the goal when slow
+    from types import SimpleNamespace
+
+    from dronelab.planning.forest_env import yaw_follow
+
+    a = np.array([0.1, 0.2, -0.3, 0.9], np.float32)
+    s = SimpleNamespace(vel=np.array([0.0, 2.0, 0.0]), pos=np.zeros(3), rpy=np.zeros(3))
+    out = yaw_follow(a, s, np.array([5.0, 0.0, 1.0]), 1.0)
+    assert np.allclose(out[:3], a[:3]) and out[3] == np.float32(np.pi / 2 / 3.0)  # left turn
+    s.rpy = np.array([0.0, 0.0, np.pi - 0.1])  # flying +y while facing -x: turn right, wrapped
+    assert yaw_follow(a, s, np.zeros(3), 1.0)[3] < 0
+    s.vel, s.rpy = np.array([0.1, 0.0, 0.0]), np.array([0.0, 0.0, 0.2])  # slow: face the goal
+    assert yaw_follow(a, s, np.array([5.0, 0.0, 1.0]), 1.0)[3] < 0
+    assert yaw_follow(a, s, np.array([5.0, 0.0, 1.0]), 50.0)[3] == -1.0  # clipped
