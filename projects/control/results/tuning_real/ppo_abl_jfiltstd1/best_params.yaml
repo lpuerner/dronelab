@@ -1,0 +1,7 @@
+J: 1.6409058427004073
+action_tau: 0.04
+model: projects/control/results/rl/r3/abl_jfiltstd1_s2/best_model.zip
+residual: 0.0
+run: abl_jfiltstd1_s2
+steps: 800000
+vecnormalize: projects/control/results/rl/r3/abl_jfiltstd1_s2/best_vecnormalize.pkl

@@ -1,0 +1,7 @@
+J: 2.0118397668777543
+action_tau: 0.0
+model: projects/control/results/rl/r3/abl_jnofilt_s0/best_model.zip
+residual: 0.0
+run: abl_jnofilt_s0
+steps: 200000
+vecnormalize: projects/control/results/rl/r3/abl_jnofilt_s0/best_vecnormalize.pkl

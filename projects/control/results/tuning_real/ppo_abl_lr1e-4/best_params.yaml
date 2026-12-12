@@ -1,0 +1,7 @@
+J: 1.5342245897695344
+action_tau: 0.0
+model: projects/control/results/rl/r3/abl_lr1e-4_s0/best_model.zip
+residual: 0.0
+run: abl_lr1e-4_s0
+steps: 400000
+vecnormalize: projects/control/results/rl/r3/abl_lr1e-4_s0/best_vecnormalize.pkl
