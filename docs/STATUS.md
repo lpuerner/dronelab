@@ -22,7 +22,7 @@ Path planning (P) is complete, and with it dronelab is closed. The last RL runs 
 (`rl_il2`–`rl_il5`) all end at about 80 % success; the remaining failures are late reactions to
 visible bars, bars leaving the image below the drone and the turn into the goal window. Further
 progress would need much more compute (the cited works train 10⁸ steps on GPUs with hundreds of
-parallel environments, here ~2.4 × 10⁷ steps on two CPU cores) or a new architecture
+parallel environments, here ~4.5 × 10⁷ steps in all forest runs on two CPU cores) or a new architecture
 (differentiable simulation, asymmetric critic, recurrent policy). State estimation (Z) and
 vision (V) were not started.
 
@@ -57,7 +57,8 @@ the camera CNN at 170–220 steps/s. Still open from R3: surrogate test set T5 (
 | 2026-12-02 | 2729834 | P RL runs 2–3 invalid (flew over the forest); ceiling and room rays |
 | 2026-12-12 | 6cba474 | P RL: `rl_c2`, `rl_cam`, imitation start (`rl_il`, `rl_il2`), crash diagnosis of `rl_il2` |
 | 2026-12-13 | 8da135b | P RL: yaw along the flight direction (`rl_il3`), `rl_il2` continued to 7.5 M |
-| 2026-12-14 | – | P RL: learning-rate decay (`rl_il4`, `rl_il5`), crash analysis, 3-D figures; P and dronelab closed |
+| 2026-12-14 | 2bd9daa | P RL: learning-rate decay (`rl_il4`, `rl_il5`), crash analysis, 3-D figures; P and dronelab closed |
+| 2026-12-14 | – | READMEs: P5 (RL without a map) with literature comparison; project closed |
 
 ## Glossary
 

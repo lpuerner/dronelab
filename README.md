@@ -14,20 +14,21 @@ body drag, thrust loss in axial inflow and a blade-flapping moment. Everything r
 | 1 | [Control](projects/control/README.md) | Which controller follows a given path most accurately and robustly? | PID, LQI, INDI, MPPI and PPO benchmarked |
 | 2 | [Surrogate model](projects/surrogate/README.md) | How well does a learned model predict the dynamics outside its training data? | first round done |
 | 3 | [Autonomy](projects/autonomy/README.md) | How does the drone get through a gate course fastest without a given path? | planner and PPO benchmarked |
-| 4 | [Path planning](projects/planning/README.md) | Is the shortest path around known obstacles also the fastest flight? | A\*, RRT\* × spline, min-snap benchmarked (nominal) |
-| 5 | State estimation | How much does flying on an estimated state cost? | planned |
-| 6 | Vision | Can the drone find the gates in camera images and fly through them? | planned |
+| 4 | [Path planning](projects/planning/README.md) | Is the shortest path around known obstacles also the fastest flight? | A\*, RRT\* × spline, min-snap benchmarked (nominal); PPO without a map |
+| 5 | State estimation | How much does flying on an estimated state cost? | not started |
+| 6 | Vision | Can the drone find the gates in camera images and fly through them? | not started |
 
-Stage codes, current plans and project history: [docs/STATUS.md](docs/STATUS.md).
+The project is closed after path planning: the last RL runs ended at the same level, and further
+progress would need much more compute or a new architecture (see the planning README). Stage
+codes and project history: [docs/STATUS.md](docs/STATUS.md).
 
-> **Work in progress.** This is a personal research project, not a finished library. Some parts
-> are incomplete or not yet well optimised: the PPO controller still has training problems
-> (it gets worse with longer training, and its reward does not match the evaluation objective
-> well), MPPI is far from real-time on a CPU, and several results come from a first round with
-> a small compute budget. The subproject READMEs list the known limitations; numbers may change
-> as stages are reworked.
+> **Research project, closed.** This is a personal research project, not a finished library.
+> Some parts are incomplete or not well optimised: the PPO controller has training problems (it
+> gets worse with longer training, and its reward does not match the evaluation objective well),
+> MPPI is far from real-time on a CPU, and several results come from a first round with a small
+> compute budget. The subproject READMEs list the known limitations.
 
-## Results so far
+## Results
 
 **Control.** Eight controller variants fly the same seeded courses (figure-eight, helix,
 waypoints, gates) at 0.25 to 3 m/s, then 20 disturbance scenarios (mass, wind, gusts, motor lag,
@@ -103,6 +104,9 @@ with INDI or LQI; 60 unseen maps in three densities, touching a bar is a crash.
   length it is twice as slow as the spline, with optimised times about equal, and it keeps its
   success at higher acceleration budgets.
 - LQI flies these maps 0.2–0.3 s faster than INDI (neither re-tuned for them).
+- **Without the map**, a PPO policy with a forward depth camera reaches 78 % of the test maps
+  (3.8 s). Pure PPO stays below 10 %; it works only after imitation from a local expert that
+  sees what the camera sees (98 %). Four refined runs all end at 78–84 %.
 
 ## Repository layout
 
@@ -112,9 +116,9 @@ src/dronelab/
   control/      controllers, PPO environment, tuning protocol
   surrogate/    learned dynamics models (physics, physics + MLP residual, MLP)
   autonomy/     gate flight without a reference path
-  planning/     bar-forest maps, A*, RRT*, minimum snap
-  estimation/   IMU + UWB model, EKF, surrogate-based EKF   (planned)
-  vision/       camera rendering, gate detection            (planned)
+  planning/     bar-forest maps, A*, RRT*, minimum snap, forest RL environment
+  estimation/   empty (not started)
+  vision/       empty (not started)
 projects/<subproject>/
   README.md  configs/  scripts/  results/
 tests/
