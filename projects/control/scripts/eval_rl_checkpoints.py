@@ -152,6 +152,32 @@ def plot(cfg: dict, rows: list[dict], path: Path) -> None:
     plt.close(fig)
 
 
+def plot_training(cfg: dict, path: Path, runs=("final_s0", "final_s1", "final_s2")) -> None:
+    """Training reward of the final runs (README)."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    from dronelab.core.eval.plots import save_captioned
+
+    fig, ax = plt.subplots(figsize=(7.5, 3.4))
+    for i, run in enumerate(runs):
+        with open(OUT / cfg["name"] / run / "progress.csv") as f:
+            pr = [r for r in csv.DictReader(f) if r.get("rollout/ep_rew_mean")]
+        ax.plot([int(r["time/total_timesteps"]) / 1e6 for r in pr],
+                [float(r["rollout/ep_rew_mean"]) for r in pr], color=plt.get_cmap("tab10")(i),
+                lw=1.2, label=f"seed {run[-1]}")
+    ax.set(xlabel="training steps [M]", ylabel="training reward per episode")
+    ax.grid(True, color="#e4e3df", lw=0.8)
+    ax.legend(frameon=False, fontsize=8)
+    fig.tight_layout()
+    save_captioned(fig, path, "PPO tracking policy: training reward",
+                   "Mean reward of the last 100 training episodes (max ~480 for a 10 s episode "
+                   "without error), three seeds. The reward levels off after ~0.7 M steps.")
+    plt.close(fig)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", default="projects/control/configs/rl/r3.yaml")
@@ -169,6 +195,7 @@ def main() -> None:
         rows = list(csv.DictReader(f))
     select(cfg, rows)
     plot(cfg, rows, OUT / cfg["name"] / "j_over_steps.png")
+    plot_training(cfg, OUT / cfg["name"] / "training.png")
 
 
 if __name__ == "__main__":

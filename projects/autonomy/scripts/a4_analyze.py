@@ -2,9 +2,9 @@
 
     python projects/autonomy/scripts/a4_analyze.py
 
-Writes ``results/a4/*.png`` and ``results/a4/report.md``: success and lap time per scenario,
-paths of one test course (top and side view, coloured by speed), speed along the course,
-clearance to the frame, paired lap-time differences (Wilcoxon, Holm) and computing time.
+Writes ``results/a4/`` and ``report.md``: success and lap time per condition (heatmap), the
+flights on one test course as an animated GIF (3-D, top and side view, speed), paired lap-time
+differences (Wilcoxon, Holm) and computing time.
 """
 
 from __future__ import annotations
@@ -78,174 +78,134 @@ def holm(p: list[float]) -> list[float]:
     return list(adj)
 
 
-def plot_scenarios(rows, scens, path):
-    fig, (a1, a2) = plt.subplots(2, 1, figsize=(10, 6.4), sharex=True)
-    x = np.arange(len(scens))
-    for i, c in enumerate(CANDS):
-        dx = (i - (len(CANDS) - 1) / 2) * 0.1
-        s = [score([r for r in rows if r["candidate"] == c and r["scenario"] == sc])
-             for sc in scens]
-        kw = {"color": COLORS[c], "marker": MARKERS[c], "ms": 6, "ls": "none",
-              "markeredgecolor": "white", "markeredgewidth": 0.6, "label": LABELS[c]}
-        a1.plot(x + dx, [100 * v["success"] for v in s], **kw)
-        lap = np.array([v["lap"] for v in s])
-        q = np.array([v["lap_q"] for v in s])
-        a2.errorbar(x + dx, lap, yerr=[lap - q[:, 0], q[:, 1] - lap], ecolor=COLORS[c],
-                    elinewidth=0.9, capsize=0, **kw)
-    style(a1, "", "success [%]")
-    style(a2, "", "lap time of successful flights [s]")
-    a1.set_ylim(-5, 105)
-    a2.set_xticks(x, scens, rotation=25, ha="right")
-    a1.legend(frameon=False, fontsize=8, ncol=4, loc="lower left", bbox_to_anchor=(0, 1.0))
-    fig.tight_layout()
-    save_captioned(fig, path, "A4: success and lap time per scenario (test courses)",
-                   "Test: 20 gates courses (seeds 1000-1019) per scenario, real world, gate "
-                   "frames are obstacles. Success = all gates in order without a crash. Lap time: "
-                   "median and interquartile range of the successful flights. gate_noise_x: the "
-                   "controller gets gate positions with an error of std x m per axis, collisions "
-                   "use the real gates. Planner = spline through the gates with a "
-                   "curvature-limited speed profile (A1); PPO = learned policy that sees the next "
-                   "two gates (A2); rnd dist = trained with random mass, wind and motor lag.")
-    plt.close(fig)
-
-
 def plot_heatmap(rows, scens, path):
     """Success per scenario and candidate as one table-like figure."""
     m = 100 * np.array([[score([r for r in rows if r["candidate"] == c and r["scenario"] == sc])[
         "success"] for c in CANDS] for sc in scens])  # empty cell -> nan
-    fig, ax = plt.subplots(figsize=(9, 5.2))
+    fig, ax = plt.subplots(figsize=(9, 6))
     ax.imshow(m, cmap="RdYlGn", vmin=0, vmax=100, aspect="auto")
+    lap = np.array([[score([r for r in rows if r["candidate"] == c and r["scenario"] == sc])[
+        "lap"] for c in CANDS] for sc in scens])
     for (i, j), v in np.ndenumerate(m):
-        ax.text(j, i, "–" if np.isnan(v) else f"{v:.0f}", ha="center", va="center", fontsize=8,
+        t = "–" if np.isnan(v) else f"{v:.0f} %"
+        if not np.isnan(lap[i, j]) and v >= 50:  # lap times of a few survivors mislead
+            t += f"\n{lap[i, j]:.2f} s"
+        ax.text(j, i, t, ha="center", va="center", fontsize=8,
                 color="white" if v < 20 or v > 85 else INK)
     ax.set_xticks(range(len(CANDS)), [LABELS[c] for c in CANDS], rotation=25, ha="right",
                   fontsize=8)
-    ax.set_yticks(range(len(scens)), scens, fontsize=8)
+    ax.set_yticks(range(len(scens)), [SCEN_LABELS.get(x, x) for x in scens], fontsize=8)
     ax.tick_params(length=0, colors=MUTED)
     for s in ax.spines.values():
         s.set_visible(False)
     fig.tight_layout()
-    save_captioned(fig, path, "A4: success [%] per scenario (test courses)",
-                   "Share of the 20 test courses flown through all gates in order without a "
-                   "crash, real world, gate frames are obstacles. rnd dist = trained with random "
-                   "mass, wind and motor lag; history = sees its last 4 steps.")
+    save_captioned(fig, path, "A4: success and lap time per condition (test courses)",
+                   "Colour and first line: share of the 20 test courses flown through all gates "
+                   "in order without touching a frame. Second line: median lap time of the "
+                   "successful flights (only where >= 50 % succeed). Gate map error: the "
+                   "controller gets every gate shifted by N(0, x^2) per axis.")
     plt.close(fig)
 
 
-def _gate_segments(g):
+SCEN_LABELS = {"nominal": "nominal", "mass_1.2": "mass +20 %", "wind_0.06": "wind 0.06 N",
+               "gust_0.02": "gusts 0.02 N", "motor_0.05": "motor lag 50 ms",
+               "motor_0.1": "motor lag 100 ms", "noise_mid": "sensor noise",
+               "combo_mid": "combination (mid)", "gate_noise_0.03": "gate map error 3 cm",
+               "gate_noise_0.1": "gate map error 10 cm"}
+# the course figure and GIF leave out PPO, rnd dist (fails almost every course)
+PATH_CANDS = [c for c in CANDS if c != "ppo_gates_a2dr"]
+VIEWS = [("top view", 0, 1), ("side view", 0, 2), ("speed along the course", 0, 3)]
+
+
+def _frame(g) -> np.ndarray:
+    """Closed outline of the gate opening (5 points)."""
     up = np.array([0.0, 0.0, 1.0])
-    top = [g.center - g.width / 2 * g.lateral, g.center + g.width / 2 * g.lateral]
-    side = [g.center - g.height / 2 * up, g.center + g.height / 2 * up]
-    return np.array(top), np.array(side)
+    w, h = g.width / 2 * g.lateral, g.height / 2 * up
+    return np.array([g.center + a * w + b * h for a, b in
+                     ((-1, -1), (1, -1), (1, 1), (-1, 1), (-1, -1))])
 
 
-def plot_paths(cfg, path):
-    gates = make_course("gates", 1.0, PLOT_SEED).gates
-    fig, axes = plt.subplots(len(CANDS), 2, figsize=(10, 2.1 * len(CANDS)),
-                             gridspec_kw={"width_ratios": [1.4, 1]})
-    vmax, sc = 0.0, None
-    flights = {}
-    for c in CANDS:
-        f = Path(cfg["log_nominal"]) / f"{c}_{PLOT_SEED}.npz"
-        if f.exists():
-            d = np.load(f)
-            flights[c] = (d["pos"], np.linalg.norm(d["vel"], axis=1),
-                          json.loads(str(d["meta"])))
-            vmax = max(vmax, flights[c][1].max())
-    for row, c in zip(axes, CANDS, strict=True):
-        for ax, (i, j), lab in ((row[0], (0, 1), "y [m]"), (row[1], (0, 2), "z [m]")):
-            for g in gates:
-                top, side = _gate_segments(g)
-                seg = top if j == 1 else side
-                ax.plot(seg[:, i], seg[:, j], color=INK, lw=3, solid_capstyle="butt")
-            if c in flights:
-                p, v, meta = flights[c]
-                sc = ax.scatter(p[:, i], p[:, j], c=v, s=2, cmap="viridis", vmin=0, vmax=vmax)
-                if meta.get("crashed"):
-                    ax.plot(*p[-1, [i, j]], "x", color="#d03b3b", ms=8, mew=2)
-            style(ax, "x [m]" if c == CANDS[-1] else "", lab)
-            ax.set_aspect("equal", adjustable="datalim")
-        row[0].set_title(LABELS[c], loc="left", fontsize=9, color=INK)
-    fig.tight_layout()
-    if sc is not None:
-        fig.colorbar(sc, ax=axes, fraction=0.025, pad=0.01, label="speed [m/s]")
-    save_captioned(fig, path, f"A4: flown paths on test course {PLOT_SEED} (nominal)",
-                   "Left: top view, right: side view; black bars = gate openings (0.5 m), "
-                   "colour = speed, red cross = crash. The planners fly a planned spline, PPO "
-                   "sees only the next two gates.")
-    plt.close(fig)
-
-
-def plot_speed(cfg, path):
-    gates = make_course("gates", 1.0, PLOT_SEED).gates
-    fig, ax = plt.subplots(figsize=(8, 3.4))
+def _course_axes(gates):
+    """2 x 2 figure: 3-D view, top and side view, speed over x; gates in black."""
+    fig = plt.figure(figsize=(12, 9))
+    ax3 = fig.add_subplot(2, 2, 1, projection="3d")
+    axes = [fig.add_subplot(2, 2, k) for k in (2, 3, 4)]
     for g in gates:
-        ax.axvline(g.center[0], color=GRID, lw=2.5, zorder=0)
-    for c in CANDS:
+        f = _frame(g)
+        ax3.plot(*f.T, color=INK, lw=2)
+        for ax, (_, i, j) in zip(axes[:2], VIEWS[:2], strict=True):
+            ax.plot(f[:, i], f[:, j], color=INK, lw=2.5)
+        axes[2].axvline(g.center[0], color=GRID, lw=3, zorder=0)
+    ax3.set_title("3-D view", loc="left", fontsize=9, color=INK)
+    ax3.set(xlabel="x [m]", ylabel="y [m]", xlim=(-3.2, 3.3), ylim=(-1.5, 1.5),
+            zlim=(0, 2.2))
+    ax3.view_init(elev=28, azim=-60)
+    ax3.set_box_aspect((6.5, 3, 2.2), zoom=1.3)
+    for ax, (title, i, j) in zip(axes, VIEWS, strict=True):
+        style(ax, "xyz"[i] + " [m]", "speed [m/s]" if j == 3 else "xyz"[j] + " [m]")
+        ax.set_title(title, loc="left", fontsize=9, color=INK)
+    axes[0].set_aspect("equal", adjustable="datalim")
+    axes[1].set_ylim(0.3, 2.1)
+    return fig, ax3, axes
+
+
+def _flights(cfg) -> dict:
+    out = {}
+    for c in PATH_CANDS:
         f = Path(cfg["log_nominal"]) / f"{c}_{PLOT_SEED}.npz"
         if f.exists():
             d = np.load(f)
-            ax.plot(d["pos"][:, 0], np.linalg.norm(d["vel"], axis=1), color=COLORS[c], lw=1.4,
-                    label=LABELS[c])
-    style(ax, "x along the course [m]", "speed [m/s]")
-    ax.legend(frameon=False, fontsize=8)
-    fig.tight_layout()
-    save_captioned(fig, path, f"A4: speed along test course {PLOT_SEED} (nominal)",
-                   "Speed over the x coordinate (the courses run along x); grey bars = gates.")
-    plt.close(fig)
+            pv = np.column_stack([d["pos"], np.linalg.norm(d["vel"], axis=1)])  # x y z |v|
+            out[c] = (pv, json.loads(str(d["meta"])))
+    return out
 
 
-def plot_clearance(rows, path):
-    fig, ax = plt.subplots(figsize=(7, 3.4))
-    for i, c in enumerate(CANDS):
-        v = [100 * float(r["gate_clearance_min"]) for r in rows
-             if r["candidate"] == c and r["scenario"] == "nominal" and success(r)]
-        jit = np.random.default_rng(i).uniform(-0.15, 0.15, len(v))
-        ax.scatter(i + jit, v, s=14, color=COLORS[c], alpha=0.8, edgecolor="none")
-        if v:
-            ax.plot([i - 0.25, i + 0.25], [np.median(v)] * 2, color=INK, lw=1.5)
-    ax.axhline(6, color=MUTED, ls=":", lw=1)  # DRONE_RADIUS
-    ax.set_xticks(range(len(CANDS)), [LABELS[c] for c in CANDS], fontsize=8)
-    style(ax, "", "smallest clearance [cm]")
-    fig.tight_layout()
-    save_captioned(fig, path, "A4: clearance to the gate frame (nominal, test courses)",
-                   "Per successful flight the smallest distance of the centre of mass to the "
-                   "edge of the opening when crossing a gate; bar = median; dotted = drone "
-                   "radius (below it the frame is touched).")
-    plt.close(fig)
+def _label(c, p, meta) -> str:
+    lap = meta.get("lap_time")
+    return f"{LABELS[c]}: " + ("crash" if meta.get("crashed") or lap is None else f"{lap:.2f} s")
 
 
-def plot_tradeoff(path):
-    """Validation: planner budget sweep as curves, PPO checkpoints as points (seeds 100-139)."""
-    fig, ax = plt.subplots(figsize=(7.5, 4.2))
-    sweep = list(csv.DictReader((RES / "a1_sweep.csv").open()))
-    for c, (ctrl, var) in (("indi_a1", ("indi", "a1")), ("lqi_a1", ("lqi", "a1"))):
-        pts = []
-        for f in sorted({float(r["acc_frac"]) for r in sweep}):
-            s = score([r for r in sweep if r["controller"] == ctrl and r["variant"] == var
-                       and float(r["acc_frac"]) == f])
-            pts.append((s["lap"], 100 * s["success"], f))
-        ax.plot([p[0] for p in pts], [p[1] for p in pts], color=COLORS[c], lw=1.2,
-                marker=MARKERS[c], ms=5, label=f"{LABELS[c]} (budget 0.3-0.8 g)")
-        for lap, sr, f in pts if c == "indi_a1" else []:  # one curve labelled, less clutter
-            ax.annotate(f"{f:g}", (lap, sr), fontsize=6.5, color=MUTED,
-                        xytext=(3, 3), textcoords="offset points")
-    ck = list(csv.DictReader((RES / "rl" / "a2" / "checkpoints.csv").open()))
-    for c, prefix in (("ppo_gates", "a2_s"), ("ppo_gates_a2noise", "a2noise_s"),
-                      ("ppo_gates_a2dr", "a2dr_s"), ("ppo_gates_a2drhist", "a2drhist_s")):
-        rr = [r for r in ck if r["run"].startswith(prefix) and int(r["steps"]) >= 1_000_000]
-        ax.scatter([float(r["lap_median"]) for r in rr], [100 * float(r["success"]) for r in rr],
-                   s=18, color=COLORS[c], alpha=0.7, edgecolor="none",
-                   label=f"{LABELS[c]} checkpoints ≥ 1 M steps")
-    ax.axhline(95, color=MUTED, ls="--", lw=1)
-    style(ax, "median lap time of successful flights [s]", "success [%]")
-    ax.legend(frameon=False, fontsize=7.5, loc="lower right")
-    fig.tight_layout()
-    save_captioned(fig, path, "Lap time vs. success on the validation courses",
-                   "40 validation gates courses (seeds 100-139), nominal. Planner: one point "
-                   "per acceleration budget (labels on Planner + INDI: fraction of g, 0.3-0.8). "
-                   "PPO: every checkpoint from 1 M steps on (two seeds; the variants one seed "
-                   "each). Dashed: the 95 % success the selection rule demands.")
+def gif_course(cfg, path, every: int = 3):
+    """The same flights as an animation, all drones start together (real time)."""
+    from matplotlib.animation import FuncAnimation, PillowWriter
+
+    gates = make_course("gates", 1.0, PLOT_SEED).gates
+    fl = _flights(cfg)
+    fig, ax3, axes = _course_axes(gates)
+    fig.suptitle(f"Test course {PLOT_SEED}, nominal: all candidates start together", fontsize=11)
+    arts = {}
+    for c, (p, meta) in fl.items():
+        line3, = ax3.plot([], [], [], color=COLORS[c], lw=1.6)
+        dot3, = ax3.plot([], [], [], "o", color=COLORS[c], ms=6)
+        lines = [ax.plot([], [], color=COLORS[c], lw=1.4,
+                         label=_label(c, p, meta) if ax is axes[2] else None)[0] for ax in axes]
+        dots = [ax.plot([], [], "o", color=COLORS[c], ms=5)[0] for ax in axes]
+        arts[c] = (line3, dot3, lines, dots)
+    for ax, (_, i, j) in zip(axes, VIEWS, strict=True):  # fix the limits before animating
+        allp = np.concatenate([p for p, _ in fl.values()])
+        ax.set_xlim(allp[:, i].min() - 0.3, allp[:, i].max() + 0.3)
+        ax.set_ylim(*((0.3, 2.1) if j == 2 else (allp[:, j].min() - 0.3, allp[:, j].max() + 0.3)
+                      if j == 1 else (0, allp[:, j].max() + 0.3)))
+    axes[2].legend(fontsize=8, frameon=False, loc="lower center", ncol=2)
+    clock = fig.text(0.5, 0.02, "", ha="center", color=MUTED)
+    fig.tight_layout(rect=(0, 0.04, 1, 0.96))
+    n = max(len(p) for p, _ in fl.values())
+
+    def update(k):
+        for c, (p, _) in fl.items():
+            q = p[:min(k, len(p) - 1) + 1]
+            line3, dot3, lines, dots = arts[c]
+            line3.set_data_3d(*q[:, :3].T)
+            dot3.set_data_3d(*q[-1:, :3].T)
+            for ln, dt, (_, i, j) in zip(lines, dots, VIEWS, strict=True):
+                ln.set_data(q[:, i], q[:, j])
+                dt.set_data(q[-1:, i], q[-1:, j])
+        clock.set_text(f"t = {k / 48:.2f} s")
+        return []
+
+    frames = [*range(0, n, every), *[n - 1] * 24]  # hold the end for 1 s
+    FuncAnimation(fig, update, frames=frames).save(path, writer=PillowWriter(fps=48 // every),
+                                                   dpi=60)
     plt.close(fig)
 
 
@@ -265,28 +225,6 @@ def paired(rows, scen="nominal"):
     for i, q in zip(ok, holm([ps[i] for i in ok]), strict=True):
         out[i]["p_holm"] = q
     return out
-
-
-def plot_paired(res, path):
-    fig, ax = plt.subplots(figsize=(10, 3.6))
-    for i, o in enumerate(res):
-        jit = np.random.default_rng(i).uniform(-0.15, 0.15, o["n"])
-        ax.scatter(i + jit, o["d"], s=14, color=COLORS[o["a"]], alpha=0.8, edgecolor="none")
-        if o["d"]:
-            ax.plot([i - 0.25, i + 0.25], [o["median"]] * 2, color=INK, lw=1.5)
-            ax.text(i, max(o["d"]) + 0.05,
-                    f"p_Holm {o.get('p_holm', np.nan):.3f}", ha="center", fontsize=7,
-                    color=MUTED)
-    ax.axhline(0, color=MUTED, lw=1)
-    ax.set_xticks(range(len(res)), [f"{LABELS[o['a']]}\n− {LABELS[o['b']]}" for o in res],
-                  fontsize=7.5)
-    style(ax, "", "lap-time difference [s]")
-    fig.tight_layout()
-    save_captioned(fig, path, "A4: paired lap-time differences (nominal, test courses)",
-                   "Per test course flown successfully by both: lap time of the first minus the "
-                   "second (< 0: first is faster); bar = median. Wilcoxon signed-rank test, "
-                   f"Holm-corrected over the {len(res)} comparisons.")
-    plt.close(fig)
 
 
 def compute_table(rows):
@@ -318,14 +256,9 @@ def main() -> None:
     rows = list(csv.DictReader((RES / "a4.csv").open()))
     OUT.mkdir(parents=True, exist_ok=True)
     scens = list(cfg["scenarios"]) + [f"gate_noise_{g:g}" for g in cfg["gate_noise"]]
-    plot_tradeoff(OUT / "tradeoff_validation.png")
-    plot_scenarios(rows, scens, OUT / "scenarios.png")
     plot_heatmap(rows, scens, OUT / "success_heatmap.png")
-    plot_paths(cfg, OUT / "paths.png")
-    plot_speed(cfg, OUT / "speed.png")
-    plot_clearance(rows, OUT / "clearance.png")
+    gif_course(cfg, OUT / "race.gif")
     res = paired(rows)
-    plot_paired(res, OUT / "paired.png")
 
     md = ["# A4 results (test seeds 1000-1019)", "",
           "Success / median lap time of the successful flights [s] per scenario:", "",

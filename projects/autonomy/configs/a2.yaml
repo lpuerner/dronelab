@@ -20,6 +20,18 @@ base:
   net: [128, 128]
   log_std_init: -1.0     # initial action std 0.37 (0.14 crippled learning in R3)
   target_kl: 0.02
+labels:                  # display names in the plots (as in the README)
+  a2_s0: PPO (seed 0)
+  a2_s1: PPO (seed 1)
+  a2noise_s0: PPO, noisy gates
+  a2dr_s0: PPO, rnd dist
+  a2drhist_s0: PPO, rnd dist + history
+colors:                  # as in the A4 figures
+  a2_s0: "#7fcfd6"
+  a2_s1: "#0e9aa7"
+  a2noise_s0: "#d6336c"
+  a2dr_s0: "#9a9890"
+  a2drhist_s0: "#2f8f3a"
 ablation:                # runs of the night (name, seed)
   - {name: a2}
   - {name: a2, seed: 1}

@@ -377,8 +377,8 @@ def main() -> None:
                         label=f"{LABEL[k]} ({var})")
                 if var == "full":
                     ax.fill_between(t, q1, q3, color=COLOR[k], alpha=0.15)
-        ax.set_xscale("log")
         ax.set_yscale("log")
+        ax.set_xlim(0, 2.05)
         ax.set_title(f"{s}\n{SET_DESC.get(s, '')}", fontsize=10)
         ax.set_xlabel("prediction horizon [s]")
         ax.axvline(20 / 48, color="k", lw=0.5, ls="--")
@@ -389,7 +389,7 @@ def main() -> None:
     save_captioned(fig, figs / "error_over_horizon.png", "Prediction error over the horizon",
                    OPEN_LOOP +
                    "Shown: position error after 1 step (21 ms) up to 2 s, median over test "
-                   "flights, both axes log scale. Solid = trained on all flights (band = "
+                   "flights, error on a log scale. Solid = trained on all flights (band = "
                    "interquartile range), dotted = trained only on flights <= 1.5 m/s; "
                    "dashed vertical line = 0.42 s, the MPC horizon and training horizon.",
                    dpi=120)
@@ -450,38 +450,57 @@ def main() -> None:
                        "step at 48 Hz has 21 ms.", dpi=120)
         plt.close(fig)
 
-    # 4. example rollouts
-    ex_p = root / "eval" / "examples.npz"
-    if ex_p.exists():
-        with np.load(ex_p) as ex:
-            names = [n for n in ("phys_full", "phys_mlp_full_s0", "mlp_full_s0") if n in ex]
-            fig, axes = plt.subplots(1, len(names), figsize=(4.6 * len(names), 4.2),
-                                     squeeze=False)
+    # 4. example rollouts: one row per example flight
+    all_exs = [np.load(root / "eval" / f"{n}.npz") for n in ("examples", "examples_gates")
+           if (root / "eval" / f"{n}.npz").exists()]
+    # main README: the figure-eight row alone
+    for exs, fname in ((all_exs, "example_rollouts.png"), (all_exs[:1], "example_figure8.png")):
+        if not exs:
+            continue
+        names = [n for n in ("phys_full", "phys_mlp_full_s0", "mlp_full_s0") if n in exs[0]]
+        fig = plt.figure(figsize=(4.8 * len(names), 4.8 * len(exs) + 0.8))
+        for r, ex in enumerate(exs):
             pos = ex["pos"]
-            for ax, n in zip(axes[0], names, strict=True):
+            three_d = r > 0  # gate course: height changes, so 3-D
+            lo, hi = pos.min(0) - [0.5, 0.8, 0.7], pos.max(0) + [0.5, 0.8, 0.7]
+            dims = 3 if three_d else 2
+            for c, n in enumerate(names):
+                ax = fig.add_subplot(len(exs), len(names), r * len(names) + c + 1,
+                                     **({"projection": "3d"} if three_d else {}))
                 k = n.split("_full")[0]
-                ax.plot(pos[:, 0], pos[:, 1], color="k", lw=1, label="true path")
+                ax.plot(*pos[:, :dims].T, color="k", lw=1, label="true path")
                 for i, snip in enumerate(ex[n]):
-                    ax.plot(snip[:, 0], snip[:, 1], color=COLOR[k], lw=1.4,
+                    q = snip[:, :dims].copy()
+                    q[((q < lo[:dims]) | (q > hi[:dims])).any(1)] = np.nan  # 3-D axes do not clip
+                    ax.plot(*q.T, color=COLOR[k], lw=1.4,
                             label=f"{LABEL[k]}: {float(ex['horizon_s']):.0f} s predictions"
                             if i == 0 else None)
-                    ax.plot(snip[0, 0], snip[0, 1], ".", color=COLOR[k], ms=4)
-                ax.set_aspect("equal", adjustable="box")
-                ax.set_xlim(pos[:, 0].min() - 0.5, pos[:, 0].max() + 0.5)
-                ax.set_ylim(pos[:, 1].min() - 0.5, pos[:, 1].max() + 0.5)
-                ax.set_title(LABEL[k])
+                    ax.plot(*q[:1].T, ".", color=COLOR[k], ms=4)
+                ax.set_xlim(lo[0], hi[0])
+                ax.set_ylim(lo[1], hi[1])
+                if three_d:
+                    ax.set_zlim(lo[2], hi[2])
+                    ax.set_zlabel("z [m]")
+                    ax.set_box_aspect(tuple(np.maximum(hi - lo, 2.5)))
+                    ax.zaxis.set_major_locator(plt.MaxNLocator(4))
+                    ax.view_init(elev=22, azim=-60)
+                else:
+                    ax.set_aspect("equal", adjustable="box")
+                course = "gates" if "gates" in str(ex["name"]) else "figure-eight"
+                ax.set_title(f"{LABEL[k]}: {course}")
                 ax.set_xlabel("x [m]")
+                ax.set_ylabel("y [m]")
                 ax.legend(fontsize=7, loc="upper right")
-            axes[0][0].set_ylabel("y [m]")
-            fig.tight_layout()
-            save_captioned(
-                fig, figs / "example_rollouts.png", "Example predictions on a benchmark flight",
-                f"Flight {ex['name']} (LQI, figure-eight at 2 m/s, top view). Every 0.5 s a "
-                f"prediction starts from the true state (dot) and runs "
-                f"{float(ex['horizon_s']):.0f} s ahead with the recorded motor commands only. "
-                "Black = true path; a line that leaves it shows how the model drifts. Seed-0 "
-                "models, trained on all flights.", dpi=120)
-            plt.close(fig)
+        fig.tight_layout()
+        save_captioned(
+            fig, figs / fname, "Example predictions on benchmark flights",
+            ("LQI at 2 m/s; top: figure-eight (top view), bottom: gate course (3-D). "
+             if len(exs) > 1 else "LQI figure-eight at 2 m/s, top view. ") + "Every 0.5 s a "
+            f"prediction starts from the true state (dot) and runs "
+            f"{float(exs[0]['horizon_s']):.0f} s ahead with the recorded motor commands only. "
+            "Black = true path; a line that leaves it shows how the model drifts. Seed-0 "
+            "models, trained on all flights.", dpi=120)
+        plt.close(fig)
 
     training_curves(root / "models", figs, "mlp")
     disturbance_section(root, figs, res, flights, md)

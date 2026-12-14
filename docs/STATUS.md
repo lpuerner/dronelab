@@ -11,20 +11,20 @@ Details are in the subproject READMEs.
 | 2 | [Surrogate](../projects/surrogate/README.md) | S1–S3 done (first round) · GRU, T5 open | `phys+mlp` ≈ 0.1 cm after 0.42 s on T1–T3, 2–4× better than `mlp`; physics alone tilts away. Under disturbances (T4) ~8 cm; an estimated disturbance force lowers wind / payload errors by a factor of 10–100. Rollout 512 × 20 steps: 32–103 ms, not real-time yet. |
 | 3 | Autonomy | A0, A1, A2, A4 done · A3 dropped | Gate racing on the `gates` courses without a given path; touching a gate frame counts as a crash ([README](../projects/autonomy/README.md)). A1 (spline + curvature-limited speed, INDI / LQI) at 0.6 g; A2 PPO with gate-progress reward, 2 seeds + ablations (gate noise; domain randomisation with / without a 4-step observation history) × 2 M steps; DR + history continued to 6 M. A4 on 20 test courses × 10 conditions: nominal A1 + INDI 100 % / 3.75 s, A2 90 % / 3.26 s (not significantly faster, p_Holm 0.26); A1 more robust to wind and mass, A2 (gate-noise training) to 100 ms motor lag (75 % vs. 0 %). DR alone does not converge in 2 M steps (12 % validation); DR + history at 6 M is the fastest and most robust PPO (90 % / 3.01 s nominal, 0.55 s faster than A1 + INDI, p_Holm 0.04; 95 % with mass / 50 ms lag, 75 % wind). A3 (MPPI with gate progress) dropped: compute time and no clear gain over the classical controllers in R4. |
 | 4 | [Path planning](../projects/planning/README.md) | P1–P4 done (nominal) · RL done · closed | 3-D bar forest (vertical + horizontal bars, 3 densities) with known map; front ends A* (voxel grid) and RRT* + line-of-sight shortcut × back ends spline + curvature profile, minimum snap (length-proportional / optimised segment times), flown by INDI / LQI; budget chosen on 60 validation maps, 60 test maps. A* + spline 100 % (LQI 2.79 s, INDI 3.17 s); RRT* + spline + LQI fastest (2.46 s, 93 %). RRT* is 0.25–0.33 s faster than A* with slightly longer paths: flight time follows the turning (Spearman 0.86), not the length (0.18). Min-snap with length-proportional times 5.4 s, with optimised times like the spline. LQI faster than INDI on the maps. RL without a map (forward depth camera 32 × 16 over 90° × 60° + 8 ring rays, CNN on 3 frames; DAgger from a local expert that only knows the bars it has seen, then PPO; yaw along the flight direction; learning rate decaying to 0): selected policy `rl_il5` @ 0.5 M 88 % validation / 78 % test (sparse / mid / dense 18 / 16 / 13 of 20); the imitation-started runs `rl_il2`–`rl_il5` all reach 78–84 % on the 120 maps, 3.0–3.9 s to the goal; pure PPO 0–23 %. The local expert 98 %, the map planner 100 %. |
-| 5 | State estimation | not started (project closed) | IMU (noise, bias random walk) + UWB-like position (~30 Hz, 5–10 cm, dropouts); error-state EKF against an EKF with the `phys+mlp` surrogate as process model (with / without external-force state); controllers in closed loop on the estimate. |
-| 6 | Vision | not started (project closed) | Grayscale 96 × 96 camera, rough gate map (±0.5 m / ±15°) corrected by vision; corner-heatmap CNN against a classical threshold + contour baseline, PnP gate pose, gate flight with detected gates (true state and full stack with the EKF). |
+| 5 | State estimation | paused, not started | IMU (noise, bias random walk) + UWB-like position (~30 Hz, 5–10 cm, dropouts); error-state EKF against an EKF with the `phys+mlp` surrogate as process model (with / without external-force state); controllers in closed loop on the estimate. |
+| 6 | Vision | paused, not started | Grayscale 96 × 96 camera, rough gate map (±0.5 m / ±15°) corrected by vision; corner-heatmap CNN against a classical threshold + contour baseline, PnP gate pose, gate flight with detected gates (true state and full stack with the EKF). |
 
 R4 was done before R2 and R3 because it needs the finished surrogate.
 
-## Project closed
+## Status: paused after path planning
 
-Path planning (P) is complete, and with it dronelab is closed. The last RL runs on the bar forest
+Path planning (P) is complete; dronelab is paused there. The last RL runs on the bar forest
 (`rl_il2`–`rl_il5`) all end at about 80 % success; the remaining failures are late reactions to
 visible bars, bars leaving the image below the drone and the turn into the goal window. Further
 progress would need much more compute (the cited works train 10⁸ steps on GPUs with hundreds of
 parallel environments, here ~4.5 × 10⁷ steps in all forest runs on two CPU cores) or a new architecture
 (differentiable simulation, asymmetric critic, recurrent policy). State estimation (Z) and
-vision (V) were not started.
+vision (V) are paused: planned in the table above, not started.
 
 R3 throughput: 340 steps/s with 2 environments, i.e. 0.8 h per 1 M steps (residual RL with INDI
 in the loop: 230–260 steps/s). A2 ran at ~270 steps/s (2.1 h per 2 M steps); the forest RL with

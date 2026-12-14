@@ -41,8 +41,8 @@ TEXT = {  # per environment: plot titles, axis label, captions
         "name": "A2", "time": "median lap time of successful flights [s]",
         "score": "Test: every saved checkpoint flown on the 40 validation gate courses (seeds "
                  "100-139), gate frames are obstacles. Shown: share of flights through all gates "
-                 "in order without a crash, and their median lap time; dotted = A1 (spline + "
-                 "curvature profile) with INDI.",
+                 "in order without a crash, and their median lap time; dotted = the selected "
+                 "Planner + INDI.",
         "reward": "Reward: 10 per metre of progress to the next gate, +5 per gate, -20 on a "
                   "crash, minus small rate and action-change penalties"},
     "forest": {
@@ -70,7 +70,7 @@ def _reference(cfg: dict) -> tuple[str, float] | None:
                 yaml.safe_load(P_SELECTED.read_text())["astar_spline_lqi"]["median_goal_time"])
     if not A1.exists():
         return None
-    return "A1 + INDI", yaml.safe_load(A1.read_text())["indi"]["a1"]["median_lap_time"]
+    return "Planner + INDI", yaml.safe_load(A1.read_text())["indi"]["a1"]["median_lap_time"]
 
 
 def _ckpt(root: Path, n: int) -> tuple[Path, Path]:
@@ -177,9 +177,11 @@ def plot(rows: list[dict], path: Path, cfg: dict) -> None:
         rr = sorted((int(r["steps"]), float(r["success"]), float(r["lap_median"]))
                     for r in rows if r["run"] == run)
         x = [s / 1e6 + _start(cfg, run) for s, _, _ in rr]
-        a1.plot(x, [100 * v for _, v, _ in rr], marker="o", ms=3.5, lw=1.2, color=cmap(i),
-                label=run)
-        a2.plot(x, [v for _, _, v in rr], marker="o", ms=3.5, lw=1.2, color=cmap(i), label=run)
+        lab = cfg.get("labels", {}).get(run, run)  # display name and colour from the config
+        col = cfg.get("colors", {}).get(run, cmap(i))
+        a1.plot(x, [100 * v for _, v, _ in rr], marker="o", ms=3.5, lw=1.2, color=col,
+                label=lab)
+        a2.plot(x, [v for _, _, v in rr], marker="o", ms=3.5, lw=1.2, color=col, label=lab)
     text = TEXT[_env(cfg)]
     ref = _reference(cfg)
     if ref:

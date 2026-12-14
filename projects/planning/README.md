@@ -1,13 +1,9 @@
-# Planning – path planning through a known 3-D bar forest
+# Planning – flying through a 3-D bar forest, with and without a map
 
-Part of [dronelab](../../README.md). Question: **is the shortest path also the fastest flight, and
-what does a dynamics-aware trajectory (minimum snap) bring over the spline of the autonomy
-subproject?** The drone knows the map exactly, plans once before take-off and flies the plan with
-a tuned controller from the [control subproject](../control/README.md). Two front ends (map →
-waypoints) × three back ends (waypoints → trajectory) × two controllers = 12 candidates fly the
-same unseen maps. A second part (P5) asks how close a learned policy gets **without the map**,
-with only a depth camera: imitation from a local expert + PPO reaches ~80 % against 100 % for
-the planners.
+Part of [dronelab](../../README.md). Question: **how close does a learned policy get to a planner
+that knows the map, when it only has a depth camera?** First, classical planners with the full
+map set the reference (P1–P4). Then a PPO policy flies the same forests without a map (P5):
+pure PPO fails; imitation from a local expert + PPO reaches ~80 %, against 100 % for the planner.
 
 ## Task and protocol
 
@@ -18,133 +14,50 @@ the planners.
   (z 0.3–2.7 m) blocked once inflated by drone radius + 10 cm. Bars only in |x| ≤ 3 m; start
   at x = −3.5 m, goal at x = +3.5 m, both at random side offset (±2 m) and height (0.7–2.3 m).
   Every map is checked to be solvable (A* finds a path, else resampled).
-- **Seeds:** validation 40000–40019 (budget sweep), test 41000–41019, per density; course,
-  bars, start and goal depend only on (seed, density), so all candidates fly the same maps.
-- **Flight:** start at rest, fly through the goal: the goal is a frameless 0.5 × 0.5 m window
-  perpendicular to x, the trajectory continues 1 m behind it. Time to goal = time of crossing
-  the window. Crossing the goal plane outside the window (`goal_missed`), coming closer than the
-  drone radius (6 cm) to a bar surface (`obstacle`), hitting the ground or tilting over is a
-  failure. World `real` (aerodynamics + 20 ms motor lag), nominal only for now.
-- **Controllers:** INDI and LQI with the gains tuned in R1/R2 on the path-following courses,
-  **not re-tuned on the maps**; only the acceleration budget of the plan is chosen per candidate.
-- **Selection rule** (as in A1): per candidate the fastest median time to goal with ≥ 95 %
-  success on the 60 validation maps, budget swept over 0.4–0.8 g.
-- **Statistics:** paired Wilcoxon signed-rank test on the maps both candidates reached,
-  Holm-corrected over the 8 comparisons.
+- **Seeds:** validation 40000–40019, test 41000–41019, per density; bars, start and goal depend
+  only on (seed, density), so all methods fly the same maps.
+- **Flight:** start at rest, fly through the goal, a frameless 0.5 × 0.5 m window perpendicular
+  to x. Time to goal = time of crossing the window. Crossing the goal plane outside the window,
+  coming closer than the drone radius (6 cm) to a bar, hitting the ground or tilting over is a
+  failure. World `real` (aerodynamics + 20 ms motor lag), nominal only.
+
+## Planner baseline with the known map (P2–P4)
+
+The drone plans once before take-off and flies the plan with LQI or INDI from the
+[control subproject](../control/README.md) (not re-tuned on the maps).
+- **Front ends:** A\* [1] on a 0.1 m voxel grid or RRT\* [2] against the exact bars, both
+  followed by a line-of-sight shortcut [5].
+- **Back ends:** a cubic spline with a curvature-limited speed profile (as in A1), or minimum
+  snap [3] with length-proportional or optimised segment times [4].
+- **Selection:** per candidate the fastest acceleration budget (0.4–0.8 g) with ≥ 95 % success
+  on the validation maps; then the 60 test maps.
+
+| Candidate (test maps) | goal reached | time to goal |
+|---|---:|---:|
+| A\* + spline + LQI | **100 %** | 2.79 s |
+| RRT\* + spline + LQI | 93 % | **2.46 s** |
+| A\* + min-snap (optimised times) + LQI | 98 % | 2.77 s |
+| A\* + min-snap (length-proportional times) + LQI | 97 % | 5.39 s |
+
+- **The shortest path is not the fastest flight.** RRT\* paths are slightly longer than A\*'s
+  but have fewer turns and are flown 0.25–0.33 s faster; per map, the time difference follows
+  the turning (Spearman ρ = 0.86), not the length (ρ = 0.18).
+- **Faster plans fail more often**, through tracking errors at high acceleration budgets, not
+  through invalid plans.
+- **Minimum snap is only as good as its time allocation:** with length-proportional times it is
+  twice as slow as the spline; with optimised times about equal.
+
+All 12 candidates, statistics (paired Wilcoxon, Holm), planning times and figures:
+[`results/p/report.md`](results/p/report.md).
+
+![3-D view of a dense test map with the planned trajectories](results/p/forest_3d_dense_41001.png)
 
 ```bash
 python projects/planning/scripts/p_plan.py --processes 2                  # results/plans.json (~40 min)
 python projects/planning/scripts/p_flights.py --stage sweep --processes 2 # validation (~45 min)
 python projects/planning/scripts/p_flights.py --stage bench --processes 2 # test (~12 min)
 python projects/planning/scripts/p_analyze.py                             # results/p/
-python projects/planning/scripts/p_plot3d.py --density dense --seed 41001 # 3-D view of one map
 ```
-
-## Planners (P2)
-
-**Front ends** (`search.py`), both followed by the same line-of-sight shortcut [5]: from each
-kept point jump to the farthest point of the raw path that a straight segment reaches with
-drone radius + 10 cm clearance.
-
-- **A\*** [1] on the inflated 0.1 m voxel grid (80 × 80 × 30), 26-neighbourhood, Euclidean
-  heuristic: the shortest path on the grid.
-- **RRT\*** [2] in continuous space against the exact bars: 5000 iterations, step 0.5 m, rewiring
-  radius 1 m, goal bias 5 %. Planned with 5 seeds per map for the statistics; the flights use
-  seed 0.
-
-**Back ends** (`trajectory.py`), acceleration budget a = acc_frac · g, speed ≤ 5 m/s:
-
-- **spline:** the A1 planner – cubic spline through the waypoints and a curvature-limited speed
-  profile (v ≤ √(a / κ), forward / backward pass).
-- **min-snap:** minimum snap [3]: one 7th-order polynomial per segment, at rest at both ends,
-  C6-continuous at the waypoints (the unconstrained optimum, a linear solve [4]). Segment times
-  proportional to segment length, then all scaled until the peak acceleration equals the budget.
-- **min-snap opt.:** the same with the relative segment times optimised for the shortest total
-  time after scaling (Powell on log T, the idea of [4]).
-
-A trajectory that comes closer than drone radius + 5 cm to a bar, leaves the flight space or
-first crosses the goal plane more than 10 cm from the window centre gets the midpoint of the
-offending straight segment as an extra waypoint (at most 10 rounds; no plan failed on these
-maps). PSO and kinodynamic planners are not in scope: the published comparisons [6] find PSO
-slower than A* and RRT* at similar path quality.
-
-![3-D view of a dense test map](results/p/forest_3d_dense_41001.png)
-
-## Results (P3, P4)
-
-Selected budget, success and median time to goal on the 60 test maps (`results/p/report.md`):
-
-| candidate | budget | goal reached | sparse / mid / dense | time to goal [s] | failures |
-|---|---:|---:|---|---:|---|
-| RRT\* + spline + LQI | 0.6 g | 93 % | 100 / 85 / 95 % | **2.46** | 2 obstacle, 2 goal missed |
-| RRT\* + min-snap opt. + INDI | 0.7 g | 88 % | 100 / 80 / 85 % | 2.65 | 7 obstacle |
-| RRT\* + min-snap opt. + LQI | 0.7 g | 98 % | 100 / 100 / 95 % | 2.69 | 1 obstacle |
-| RRT\* + spline + INDI | 0.5 g | 95 % | 100 / 95 / 90 % | 2.71 | 3 obstacle |
-| A\* + min-snap opt. + LQI | 0.7 g | 98 % | 100 / 100 / 95 % | 2.77 | 1 obstacle |
-| A\* + spline + LQI | 0.5 g | **100 %** | 100 / 100 / 100 % | 2.79 | – |
-| A\* + min-snap opt. + INDI | 0.6 g | 98 % | 100 / 100 / 95 % | 3.08 | 1 obstacle |
-| A\* + spline + INDI | 0.4 g | **100 %** | 100 / 100 / 100 % | 3.17 | – |
-| min-snap (4 candidates) | 0.8 g | 97–100 % | | 5.39–5.40 | ≤ 2 |
-
-![time to goal vs. success](results/p/tradeoff.png)
-
-![success and time per density](results/p/density.png)
-
-![budget sweep on validation](results/p/sweep.png)
-
-**Planning cost** (pure Python / numpy, one core of the i5-7300U, median per map):
-
-| | sparse | mid | dense |
-|---|---:|---:|---:|
-| A\* + shortcut [s] | 0.41 | 0.44 | 0.53 |
-| RRT\* + shortcut [s] | 6.8 | 7.6 | 8.1 |
-| smoothed path / straight line, A\* | 1.017 | 1.040 | 1.049 |
-| smoothed path / straight line, RRT\* | 1.015 | 1.042 | 1.070 |
-| total turning at the waypoints, A\* / RRT\* [deg] | 50 / 36 | 89 / 88 | 155 / 128 |
-
-Back end (incl. repair, 0.6 g): spline 0.04–0.10 s, min-snap 0.12–0.26 s, min-snap opt.
-0.8–1.4 s per map. Both front ends solved all 120 maps; the 5 RRT\* seeds of a map differ by
-2.3 % in path length (median).
-
-![planning time](results/p/planning_time.png)
-
-What we found:
-
-- **The shortest path is not the fastest flight; the number of turns decides.** With spline +
-  LQI, RRT\* is 0.25 s faster than A\* in the median (44 / 56 maps, p_Holm < 0.001), with INDI
-  0.33 s (47 / 57), although its paths are 6 cm *longer* (median). Per map, the difference in
-  time to goal does not follow the difference in path length (Spearman ρ = 0.18, p = 0.19) but
-  the difference in total turning at the waypoints (ρ = 0.86, p < 0.001). A\* on the grid finds
-  the shortest path, which hugs the bars and switches over and under them; after the shortcut
-  this leaves more and sharper direction changes (155° vs. 128° on dense maps), and every turn
-  costs speed in the curvature-limited profile. With min-snap opt. the gain of RRT\* shrinks to
-  0.08 s (not significant, p_Holm 0.10).
-- **Faster costs reliability.** The fastest candidates fail most: RRT\* + spline + LQI 93 %,
-  RRT\* + min-snap opt. + INDI 88 % (mostly bar contacts on mid and dense maps); A\* + spline
-  reaches 100 % with both controllers. On validation the spline candidates lose success quickly
-  above their budget (0.7 g: 68–78 %), so the selected plans again sit close to the edge, as in
-  A1.
-- **Min-snap is only as good as its time allocation.** With segment times proportional to
-  length it needs 5.4 s, twice the spline (2.7 s fewer with optimised times, 57 / 57 maps): the
-  peak acceleration sits in one short segment and the single scale factor slows down the whole
-  trajectory. With optimised times it is not faster than the spline at the selected budgets
-  (A\* +0.08 s, RRT\* +0.25 s, both p_Holm ≤ 0.001), but it keeps its success at higher budgets
-  (validation at 0.7 g: A\* + min-snap opt. + LQI 97 %, A\* + spline + LQI 70 %): the same
-  peak acceleration is easier to follow when the jerk and snap are small. Its time allocation
-  costs ~1 s of compute per map.
-- **LQI flies faster than INDI here** (0.33 s with A\* + spline on 60 / 60 maps, 0.23 s with
-  RRT\*), because it tolerates a higher budget (spline: 0.5–0.6 g vs. 0.4–0.5 g at ≥ 95 % success). In
-  the gate races of A1 both stood at 0.6 g with INDI slightly faster. Neither was tuned for
-  these maps.
-- **Clearance:** the median closest approach to a bar is 13–16 cm (drone radius 6 cm, plans keep
-  ≥ 11 cm); the failures are tracking errors of the controller at high budget (up to 47 cm
-  maximum error), not invalid plans.
-
-![paired differences](results/p/paired.png)
-
-![closest approach to a bar](results/p/clearance.png)
-
-![path length and turning vs. time](results/p/length_vs_time.png)
 
 ## RL without a map (P5)
 
@@ -239,7 +152,7 @@ know every bar exactly. Environment `dronelab.planning.forest_env`, config
   against 2.8 s for A\* + spline + LQI and 2.5 s for RRT\* + spline + LQI. The planners fly a
   known trajectory; the policy has to slow down for bars it has just seen.
 
-![the selected policy on one test map per density, with the planner flight](results/rl/rl_forest_3d.png)
+![the selected policy on one test map per density, with the planner flight, in 3-D and from above](results/rl/rl_forest_3d.png)
 
 ### Why the policies crash
 
@@ -260,28 +173,34 @@ bar hits):
 - **The failures are not map-specific.** No test or validation map fails for all four policies
   `rl_il2`–`rl_il5`, so the remaining failures are mostly independent between policies.
 
-![crash diagnosis of rl_c2, rl_cam and rl_il2](results/rl/crash_diagnosis.png)
+The best run of each step (figure below, selected checkpoint on the validation maps):
+- **Pure PPO** (`rl_cam`) misses the window in 29 of 60 flights and hits a bar in 25; only 12 %
+  of the hit bars were unseen 0.5 s before, so it saw the bars and still flew into them.
+- **Imitation start** (`rl_il2`) turns this into 52 of 60; the 8 failures are all bar hits.
+- **Refinement** (`rl_il5`) adds one flight (53 of 60). Of its 7 bar hits, 29 % were unseen
+  0.25 s before but only 14 % 0.5 s before: the bar was seen and then left the image, mostly
+  below the drone.
 
-![one failed flight of the selected policy](results/rl/rl_crash_3d.png)
+![crash diagnosis: pure PPO, imitation start, refinement](results/rl/crash_diagnosis.png)
 
 ### Comparison with the literature
 
 - **Learned policies stay below an expert with privileged information.** The closest reference
-  is Loquercio et al. [7]: a student with noisy depth imitates an expert that knows the point
+  is Loquercio et al. [6]: a student with noisy depth imitates an expert that knows the point
   cloud, and reaches 100 % up to 5 m/s and 60 % at 10 m/s in a simulated forest. Kulkarni and
-  Alexis [8] train PPO on a compressed depth image and fall from 99 % to 71 % success as the
+  Alexis [7] train PPO on a compressed depth image and fall from 99 % to 71 % success as the
   clutter grows. The pattern here, 78–84 % against 98 % for the local and 100 % for the map
   expert, and falling with density, matches.
-- **Pure PPO from images needs a start.** Xing et al. [9] use the same pipeline (expert →
+- **Pure PPO from images needs a start.** Xing et al. [8] use the same pipeline (expert →
   DAgger → PPO fine-tuning). In their setup, PPO from images alone reaches 0 %, and plain
   fine-tuning first improves and then degrades. Both effects appeared here (`rl_cam`; the
   drops after each restart).
-- **A planner with a known map is an upper bound, not a fair competitor.** Song et al. [10]
+- **A planner with a known map is an upper bound, not a fair competitor.** Song et al. [9]
   show that RL beats trajectory planning + tracking in drone racing once the model is wrong,
   because it optimises the task directly. The comparison here gives the planner the map, and
   the policy only a depth sensor.
-- **Training budget:** Swift [11] trains 10⁸ steps in 50 min on a GPU workstation; the RL runs
-  here took ~4.5 × 10⁷ steps over ~55 h on two CPU cores. Zhang et al. [12] replace PPO by
+- **Training budget:** Swift [10] trains 10⁸ steps in 50 min on a GPU workstation; the RL runs
+  here took ~4.5 × 10⁷ steps over ~55 h on two CPU cores. Zhang et al. [11] replace PPO by
   gradients through a differentiable point-mass simulator and report ~10× fewer samples than
   PPO.
 
@@ -290,10 +209,10 @@ bar hits):
 The four imitation-started runs end at the same level. The remaining levers each need much more
 compute or a new architecture:
 - a recurrent policy (memory for bars that left the image);
-- an asymmetric critic with the bar positions as privileged input [9];
-- a critic warm-up before PPO fine-tuning [9];
+- an asymmetric critic with the bar positions as privileged input [8];
+- a critic warm-up before PPO fine-tuning [8];
 - a wider or downward-looking sensor, with a new imitation phase;
-- differentiable simulation [12].
+- differentiable simulation [11].
 
 The runs in this section cost ~55 h of PPO on 2 cores (`rl_il2`–`rl_il5` alone 29 h) plus
 ~5 h of DAgger.
@@ -306,22 +225,11 @@ The runs in this section cost ~55 h of PPO on 2 cores (`rl_il2`–`rl_il5` alone
   not significant. Depth is ideal (no noise, no missing values) and the policy gets the true
   state; a real system would be worse. Earlier reward variants without the ceiling flew over the
   bars and are not reported.
-- One map family with straight bars, 20 test maps per density; the bars are drawn uniformly, so
-  most maps have an almost straight solution (paths 2–7 % longer than the straight line). The
-  densities were raised from the first draft (6–18 vertical bars only) because the shortest path
-  was nearly always a straight line.
-- Planning times are pure Python / numpy and only comparable with each other; compiled planners
-  are 10–100× faster. RRT\* runs a fixed number of iterations instead of stopping at a time
-  budget.
-- Flights use RRT\* seed 0 only; the planning statistics cover 5 seeds. The 5 seeds differ by
-  ~2 % in length, so a different seed may give a different flight time.
-- INDI and LQI were not re-tuned on the maps; a tuned controller would likely allow higher
-  budgets. The plain min-snap candidates still had ≥ 97 % success at 0.8 g, the top of the
-  sweep, so their selected budget is a lower bound.
-- The first benchmark run had no goal-plane check in the repair: plain min-snap polynomials
-  overshot and crossed the goal plane up to 1.2 m beside the window (7 + 7 `goal_missed` with
-  A\*). The check was added and all flights were repeated; the spline and min-snap opt. results
-  did not change.
+- One map family with straight bars, 20 test maps per density; most maps have an almost straight
+  solution (paths 2–7 % longer than the straight line).
+- Planners: pure Python / numpy (planning times only comparable with each other), RRT\* flights
+  with one seed, INDI and LQI not re-tuned on the maps; details in
+  [`results/p/report.md`](results/p/report.md).
 
 ## References
 
@@ -330,10 +238,9 @@ The runs in this section cost ~55 h of PPO on 2 cores (`rl_il2`–`rl_il5` alone
 3. D. Mellinger, V. Kumar, "Minimum snap trajectory generation and control for quadrotors," *IEEE International Conference on Robotics and Automation (ICRA)*, 2011, pp. 2520–2525. (not yet checked against the PDF)
 4. C. Richter, A. Bry, N. Roy, "Polynomial Trajectory Planning for Aggressive Quadrotor Flight in Dense Indoor Environments," *Robotics Research (ISRR 2013)*, Springer Tracts in Advanced Robotics, vol. 114, pp. 649–666, 2016. (not yet checked against the PDF)
 5. V. Chiciudean, F. Oniga, "Pathfinding in a 3D Grid for UAV Navigation," *IEEE International Conference on Intelligent Computer Communication and Processing (ICCP)*, 2022.
-6. H. Cheriet, K. Kihel Badra, S. Chouraqui, "Comparative Analysis of UAV Path Planning Algorithms for Efficient Navigation in Urban 3D Environments," arXiv preprint, 2025. [arXiv:2508.16515](https://arxiv.org/abs/2508.16515)
-7. A. Loquercio, E. Kaufmann, R. Ranftl, M. Müller, V. Koltun, D. Scaramuzza, "Learning high-speed flight in the wild," *Science Robotics*, vol. 6, no. 59, 2021. [arXiv:2110.05113](https://arxiv.org/abs/2110.05113)
-8. M. Kulkarni, K. Alexis, "Reinforcement Learning for Collision-free Flight Exploiting Deep Collision Encoding," *IEEE International Conference on Robotics and Automation (ICRA)*, 2024. [arXiv:2402.03947](https://arxiv.org/abs/2402.03947)
-9. J. Xing, A. Romero, L. Bauersfeld, D. Scaramuzza, "Bootstrapping Reinforcement Learning with Imitation for Vision-Based Agile Flight," *Conference on Robot Learning (CoRL)*, 2024. [arXiv:2403.12203](https://arxiv.org/abs/2403.12203)
-10. Y. Song, A. Romero, M. Müller, V. Koltun, D. Scaramuzza, "Reaching the limit in autonomous racing: Optimal control versus reinforcement learning," *Science Robotics*, vol. 8, no. 82, eadg1462, 2023. [arXiv:2310.10943](https://arxiv.org/abs/2310.10943)
-11. E. Kaufmann, L. Bauersfeld, A. Loquercio, M. Müller, V. Koltun, D. Scaramuzza, "Champion-level drone racing using deep reinforcement learning," *Nature*, vol. 620, pp. 982–987, 2023. [doi:10.1038/s41586-023-06419-4](https://doi.org/10.1038/s41586-023-06419-4)
-12. Y. Zhang, Y. Hu, Y. Song, D. Zou, W. Lin, "Learning vision-based agile flight via differentiable physics," *Nature Machine Intelligence*, vol. 7, no. 6, pp. 954–966, 2025. [arXiv:2407.10648](https://arxiv.org/abs/2407.10648)
+6. A. Loquercio, E. Kaufmann, R. Ranftl, M. Müller, V. Koltun, D. Scaramuzza, "Learning high-speed flight in the wild," *Science Robotics*, vol. 6, no. 59, 2021. [arXiv:2110.05113](https://arxiv.org/abs/2110.05113)
+7. M. Kulkarni, K. Alexis, "Reinforcement Learning for Collision-free Flight Exploiting Deep Collision Encoding," *IEEE International Conference on Robotics and Automation (ICRA)*, 2024. [arXiv:2402.03947](https://arxiv.org/abs/2402.03947)
+8. J. Xing, A. Romero, L. Bauersfeld, D. Scaramuzza, "Bootstrapping Reinforcement Learning with Imitation for Vision-Based Agile Flight," *Conference on Robot Learning (CoRL)*, 2024. [arXiv:2403.12203](https://arxiv.org/abs/2403.12203)
+9. Y. Song, A. Romero, M. Müller, V. Koltun, D. Scaramuzza, "Reaching the limit in autonomous racing: Optimal control versus reinforcement learning," *Science Robotics*, vol. 8, no. 82, eadg1462, 2023. [arXiv:2310.10943](https://arxiv.org/abs/2310.10943)
+10. E. Kaufmann, L. Bauersfeld, A. Loquercio, M. Müller, V. Koltun, D. Scaramuzza, "Champion-level drone racing using deep reinforcement learning," *Nature*, vol. 620, pp. 982–987, 2023. [doi:10.1038/s41586-023-06419-4](https://doi.org/10.1038/s41586-023-06419-4)
+11. Y. Zhang, Y. Hu, Y. Song, D. Zou, W. Lin, "Learning vision-based agile flight via differentiable physics," *Nature Machine Intelligence*, vol. 7, no. 6, pp. 954–966, 2025. [arXiv:2407.10648](https://arxiv.org/abs/2407.10648)

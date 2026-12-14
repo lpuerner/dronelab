@@ -32,14 +32,12 @@ from dronelab.core.eval.scenarios import scenario_order  # noqa: E402
 
 # fixed categorical order (colour follows the controller, never its rank)
 COLORS = {"dsl_pid": "#2a78d6", "pid": "#eb6834", "lqr": "#1baf7a", "lqi": "#eda100",
-          "indi": "#8a4fd1", "indi_sg": "#c9a7f0", "mppi_hybrid": "#d6336c",
-          "mppi_urdf": "#7d7a73", "ppo": "#0e9aa7"}
+          "indi": "#8a4fd1", "indi_sg": "#c9a7f0", "mppi_hybrid": "#d6336c", "ppo": "#0e9aa7"}
+# controllers in the CSV but not in COLORS (mppi_urdf, ppo_res) are left out of report and plots
 MARKERS = {"dsl_pid": "o", "pid": "s", "lqr": "^", "lqi": "D", "indi": "v", "indi_sg": "<",
-           "mppi_hybrid": "P", "mppi_urdf": "X", "ppo": "*"}
-LABELS = {"dsl_pid": "DSL-PID (untuned anchor)", "pid": "PID (tuned)",
-          "lqr": "LQR (tuned)", "lqi": "LQI (tuned)", "indi": "INDI (tuned)",
-          "indi_sg": "INDI-SG (tuned)", "mppi_hybrid": "MPPI-hybrid (tuned)",
-          "mppi_urdf": "MPPI-urdf (hybrid gains)", "ppo": "PPO (best checkpoint)"}
+           "mppi_hybrid": "P", "ppo": "*"}
+LABELS = {"dsl_pid": "DSL-PID (untuned)", "pid": "PID", "lqr": "LQR", "lqi": "LQI",
+          "indi": "INDI", "indi_sg": "INDI-SG", "mppi_hybrid": "MPPI", "ppo": "PPO"}
 SEQ = LinearSegmentedColormap.from_list(
     "blue", ["#cde2fb", "#86b6ef", "#3987e5", "#256abf", "#184f95", "#0d366b"])
 INK, MUTED, GRID = "#1f1f1e", "#6b6a66", "#e4e3df"
@@ -214,7 +212,10 @@ def part_b(rows, ctrls, out: Path) -> list[str]:
             md.append(f"| {s_name} | " + " | ".join(cells) + " |")
         md += ["", "</details>", ""]
 
-    # heatmaps: one row per family, shared colour scale (log2 of the RMSE ratio)
+    # heatmaps: one row per family, shared colour scale (log2 of the RMSE ratio);
+    # figure-eight left out, it looks like the gate map (its numbers stay in the table)
+    keep = [fi for fi, f in enumerate(fams) if f != "figure8"]
+    ratio, succ, fams = ratio[keep], succ[keep], [fams[fi] for fi in keep]
     vmax = max(2.0, float(np.nanmax(np.log2(ratio))))
     fig, axes = plt.subplots(len(fams), 1, figsize=(0.55 * len(scen) + 2.4,
                                                     (0.42 * len(ctrls) + 0.5) * len(fams) + 1.4),
@@ -241,7 +242,8 @@ def part_b(rows, ctrls, out: Path) -> list[str]:
     cb.outline.set_visible(False)
     save_captioned(fig, out / "disturbance_heatmap.png", "Part B - degradation under "
                    "disturbances",
-                   "Test: hover, figure-eight and gate courses at 1 m/s (5 test seeds) under "
+                   "Test: hover and gate courses at 1 m/s (5 test seeds; figure-eight in the "
+                   "report) under "
                    "each disturbance scenario. Shown: median RMSE relative to the same "
                    "controller's nominal flights (1.0 = no degradation, colour = log2 of the "
                    "ratio); a percentage below the number is the success rate if flights "
@@ -404,64 +406,6 @@ def pareto(rows, ctrls, out: Path) -> list[str]:
             f"![accuracy vs smoothness]({link(out / 'accuracy_vs_smoothness.png')})", ""]
 
 
-# ---------------------------------------------------------------- motor saturation
-MAX_RPM = 21702.6  # CF2X (gym-pybullet-drones)
-DSL_MIN_RPM = 0.2685 * 20000 + 4070.3  # DSLPIDControl clips PWM at 20000
-
-
-def _saturation(f: Path) -> tuple[dict, float]:
-    z = np.load(f, allow_pickle=True)
-    meta = json.loads(str(z["meta"]))
-    rpm = z["rpm_cmd"]
-    lo = DSL_MIN_RPM if meta["controller"] == "dsl_pid" else 0.0
-    sat = np.any((rpm >= 0.995 * MAX_RPM) | (rpm <= lo + 0.005 * MAX_RPM), axis=1)
-    return meta, float(sat.mean()) if len(sat) else np.nan
-
-
-def saturation(flights: list[Path], ctrls, out: Path) -> list[str]:
-    files = sorted(f for d in flights for f in d.glob("*.npz"))
-    if not files:
-        return []
-    res = [_saturation(f) for f in files]
-    md = ["### Motor saturation", "",
-          "Share of control steps in which at least one motor command sits at its limit "
-          "(max rpm, or the minimum: 0 rpm for own controllers, PWM floor ≈ 9 440 rpm for "
-          "DSL-PID). Mean over flights; crashed flights included.", ""]
-    a = [(m, s) for m, s in res if m["part"] == "A" and m["family"] != "hover"]
-    speeds = sorted({m["speed"] for m, _ in a})
-    md += ["| Controller | " + " | ".join(f"{v:g} m/s" for v in speeds) + " |",
-           "|---|" + "---|" * len(speeds)]
-    for c in ctrls:
-        cells = [pct(np.mean([s for m, s in a if m["controller"] == c and m["speed"] == v]
-                               or [np.nan])) for v in speeds]
-        md.append(f"| {LABELS[c].split(' (')[0]} | " + " | ".join(cells) + " |")
-
-    b = [(m, s) for m, s in res if m["part"] == "B" and m["family"] != "hover"]
-    scen = scenario_order({m["scenario"] for m, _ in b})
-    fig, ax = plt.subplots(figsize=(0.5 * len(scen) + 2, 3.2))
-    w = 0.8 / len(ctrls)
-    for k, c in enumerate(ctrls):
-        y = [100 * np.mean([s for m, s in b if m["controller"] == c and m["scenario"] == n]
-                             or [np.nan]) for n in scen]
-        ax.bar(np.arange(len(scen)) + (k - (len(ctrls) - 1) / 2) * w, y, width=w * 0.9,
-               color=COLORS[c], label=LABELS[c])
-    ax.set_xticks(range(len(scen)), scen, rotation=60, ha="right", fontsize=8)
-    style(ax, "", "steps saturated [%]")
-    ax.legend(frameon=False, fontsize=8, ncol=len(ctrls), loc="upper left")
-    fig.tight_layout()
-    save_captioned(fig, out / "saturation.png", "Motor saturation under disturbances",
-                   "Test: Part B, figure-eight and gate courses at 1 m/s, crashed flights "
-                   "included. Shown: share of control steps in which at least one motor "
-                   "command sits at its limit (max rpm or the minimum), mean over flights. "
-                   "Saturated motors mean the controller asks for more than the drone can "
-                   "deliver.")
-    plt.close(fig)
-    md += ["", "Nominal flights stay below the limits at every speed – the feasibility check "
-           "admits only courses that need ≤ 80 % of the maximum thrust. Saturation appears "
-           "under disturbances, above all with motor lag:"]
-    return md + ["", f"![saturation]({link(out / 'saturation.png')})", ""]
-
-
 # ---------------------------------------------------------------- error vs. required acceleration
 ACC_BINS = np.array([0.0, 0.5, 1.0, 2.0, 4.0, 8.0, np.inf])  # [m/s^2]
 
@@ -564,7 +508,7 @@ def main() -> None:
           *tuning_convergence(Path(args.tuning), ctrls, out), *part_a(rows, ctrls, out),
           *pareto(rows, ctrls, out), *accel_bins(flights, fctrls, out),
           *part_b(rows, ctrls, out),
-          *saturation(flights, fctrls, out), *paired(rows, ctrls),
+          *paired(rows, ctrls),
           "Controller compute time per step (median): "
           + ", ".join(f"{c} {v:.3f} ms" for c, v in ms.items()) + ".",
           "", f"_{len(rows)} episodes, git {rows[0]['git']}, config {rows[0]['config_hash']}_"]

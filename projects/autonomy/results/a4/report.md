@@ -30,8 +30,8 @@ Computing time:
 
 | candidate | offline | online [ms / step] |
 |---|---|---:|
-| Planner + INDI | planning 8.5 ms per course (1 core) | 0.48 |
-| Planner + LQI | planning 9.4 ms per course (1 core) | 0.29 |
+| Planner + INDI | planning 9.7 ms per course (1 core) | 0.48 |
+| Planner + LQI | planning 11.9 ms per course (1 core) | 0.29 |
 | PPO | training 4.1 CPU-h (2 M steps, 2 cores) | 2.02 |
 | PPO, noisy gates | training 4.2 CPU-h (2 M steps, 2 cores) | 2.31 |
 | PPO, rnd dist | training 3.8 CPU-h (2 M steps, 2 cores) | 1.85 |

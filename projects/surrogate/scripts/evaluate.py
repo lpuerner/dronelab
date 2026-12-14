@@ -49,24 +49,28 @@ def _job(args) -> str:
     return f"{dst.name}: {len(res['e_pos'])} rollouts, {res['skipped']} short flights skipped"
 
 
+EXAMPLES = {"examples": "A_lqi_nominal_figure8_2_1000.npz",
+            "examples_gates": "A_lqi_nominal_gates_2_1000.npz"}
+
+
 @torch.no_grad()
 def _examples(models_dir: Path, data_dir: Path, out: Path, horizon: int = 48) -> None:
-    """Predicted 1 s snippets every 0.5 s along one fast T3 figure-eight (for a figure)."""
-    folder = data_dir / SPLIT_DIRS["T3"]
-    files = sorted(folder.glob("A_lqi_nominal_figure8_2_1000.npz")) or sorted(folder.glob("*.npz"))
-    if not files:
-        return
-    f = load_flight(files[0])
-    seg = make_segments([f], WARMUP + horizon + 1, 24)
-    ex = {"name": np.array(f.name), "pos": f.pos.numpy(), "horizon_s": np.array(horizon / 48)}
-    for name in ("phys_full", "phys_mlp_full_s0", "mlp_full_s0"):
-        p = models_dir / f"{name}.pt"
-        if p.exists():
-            model, _ = load_model(p)
-            pred = model.rollout(seg.pos, seg.vel, seg.rot, seg.omega,
-                                 seg.u[:, :WARMUP + horizon], WARMUP, horizon)[0]
-            ex[name] = torch.cat([seg.pos[:, WARMUP:WARMUP + 1], pred], 1).numpy()
-    np.savez_compressed(out / "examples.npz", **ex)
+    """Predicted 1 s snippets every 0.5 s along fast T3 flights (for a figure)."""
+    for dst, flight in EXAMPLES.items():
+        file = data_dir / SPLIT_DIRS["T3"] / flight
+        if not file.exists():
+            continue
+        f = load_flight(file)
+        seg = make_segments([f], WARMUP + horizon + 1, 24)
+        ex = {"name": np.array(f.name), "pos": f.pos.numpy(), "horizon_s": np.array(horizon / 48)}
+        for name in ("phys_full", "phys_mlp_full_s0", "mlp_full_s0"):
+            p = models_dir / f"{name}.pt"
+            if p.exists():
+                model, _ = load_model(p)
+                pred = model.rollout(seg.pos, seg.vel, seg.rot, seg.omega,
+                                     seg.u[:, :WARMUP + horizon], WARMUP, horizon)[0]
+                ex[name] = torch.cat([seg.pos[:, WARMUP:WARMUP + 1], pred], 1).numpy()
+        np.savez_compressed(out / f"{dst}.npz", **ex)
 
 
 def main() -> None:

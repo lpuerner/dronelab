@@ -1,12 +1,10 @@
 """P RL: 3-D views of the selected forest policy on the test maps.
 
     python projects/planning/scripts/rl_plot3d.py [--params .../best_params.yaml] [--seed 41001]
-                                                  [--crash dense:41004]
 
 Flies the policy once on the 60 test maps with flight logs (``data/flights/p_rl/``, cached) and
-writes ``results/rl/rl_forest_3d.png`` (one test map per density, policy vs the RRT* + min-snap
-+ LQI flight of ``p_flights.py``) and ``results/rl/rl_crash_3d.png`` (one failed flight, the hit
-bar in red).
+writes ``results/rl/rl_forest_3d.png``: one test map per density in 3-D and from above, the
+policy against the RRT* + min-snap + LQI flight of ``p_flights.py``.
 """
 
 from __future__ import annotations
@@ -20,6 +18,7 @@ from pathlib import Path
 import matplotlib
 
 matplotlib.use("Agg")
+matplotlib.rcParams.update({"font.size": 14})
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import yaml  # noqa: E402
@@ -53,11 +52,9 @@ def fly(params: Path) -> dict:
     return out
 
 
-def forest(ax, f, hit: int | None = None) -> None:
-    for i, (a, b, r) in enumerate(zip(f.bars.a, f.bars.b, f.bars.r, strict=True)):
+def forest(ax, f) -> None:
+    for a, b, r in zip(f.bars.a, f.bars.b, f.bars.r, strict=True):
         cylinder(ax, a, b, r)
-        if i == hit:
-            ax.plot(*np.stack([a, b]).T, color="red", lw=4, zorder=8)
     ax.scatter(*f.start, color="green", s=40, zorder=7)
     ax.scatter(*f.goal, color="purple", s=40, zorder=7)
     ax.set(xlim=(-4, 4.5), ylim=(-4, 4), zlim=(0, 3), xlabel="x [m]", ylabel="y [m]",
@@ -66,10 +63,17 @@ def forest(ax, f, hit: int | None = None) -> None:
     ax.view_init(elev=28, azim=-60)
 
 
-def hit_bar(f, p: np.ndarray) -> int:
-    ab = f.bars.b - f.bars.a
-    t = np.clip(((p - f.bars.a) * ab).sum(1) / (ab * ab).sum(1), 0, 1)
-    return int(np.argmin(np.linalg.norm(f.bars.a + t[:, None] * ab - p, axis=1) - f.bars.r))
+def top_view(ax, f) -> None:
+    """Vertical bars dark discs, horizontal bars bands, darker the higher they are."""
+    for a, b, r in zip(f.bars.a, f.bars.b, f.bars.r, strict=True):
+        if a[2] == b[2]:
+            ax.plot([a[0], b[0]], [a[1], b[1]], color=str(0.85 - 0.2 * a[2]), lw=2 * r * 25,
+                    solid_capstyle="butt", zorder=1)
+        else:
+            ax.add_patch(plt.Circle(a[:2], r, color="0.35", zorder=2))
+    ax.scatter(*f.start[:2], color="green", s=40, zorder=7)
+    ax.scatter(*f.goal[:2], color="purple", s=40, zorder=7)
+    ax.set(xlim=(-4, 4.5), ylim=(-4, 4), aspect="equal", xlabel="x [m]", ylabel="y [m]")
 
 
 def main() -> None:
@@ -77,66 +81,41 @@ def main() -> None:
     ap.add_argument("--params", type=Path,
                     default=RES / "params" / "ppo_forest_rl_il5" / "best_params.yaml")
     ap.add_argument("--seed", type=int, default=41001)
-    ap.add_argument("--crash", default=None, help="density:seed of the failure to show")
     args = ap.parse_args()
     rows = fly(args.params)
     name = yaml.safe_load(args.params.read_text())
     label = f"{name['run'][:-3]} @ {name['steps'] / 1e6:g} M"
 
-    fig = plt.figure(figsize=(18, 6))
+    fig = plt.figure(figsize=(18, 12))
     for k, d in enumerate(DENSITIES):
-        ax = fig.add_subplot(1, 3, k + 1, projection="3d", computed_zorder=False)
-        forest(ax, make_forest(args.seed, d))
+        f = make_forest(args.seed, d)
+        ax = fig.add_subplot(2, 3, k + 1, projection="3d", computed_zorder=False)
+        top = fig.add_subplot(2, 3, k + 4)
+        forest(ax, f)
+        top_view(top, f)
         r = rows[f"{d}:{args.seed}"]
         z = np.load(LOGS / f"{d}_{args.seed}.npz")
-        ax.plot(*z["pos"].T, color="#d62728", lw=2.2, zorder=6,
-                label=f"PPO ({label}): " + (f"{z['t'][-1]:.2f} s" if r["ok"] else r["crash"]))
+        lab = f"PPO ({label}): " + (f"{z['t'][-1]:.2f} s" if r["ok"] else f"{r['crash']} hit")
+        for a in (ax, top):
+            p = z["pos"] if a is ax else z["pos"][:, :2]
+            a.plot(*p.T, color="#d62728", lw=2.2, zorder=6, label=lab)
+            if not r["ok"]:
+                a.scatter(*p[-1], color="red", marker="x", s=80, zorder=9)
         pl = Path(str(PLANNER).format(d, args.seed))
         if pl.exists():
             q = np.load(pl)
-            ax.plot(*q["pos"].T, color="#1f77b4", lw=1.2, ls="--", zorder=6,
-                    label=f"RRT* + min-snap + LQI (map known): {q['t'][-1]:.2f} s")
-        ax.set_title(f"{d} (test seed {args.seed})", fontsize=10)
-        ax.legend(loc="upper left", fontsize=7.5)
+            for a in (ax, top):
+                p = q["pos"] if a is ax else q["pos"][:, :2]
+                a.plot(*p.T, color="#1f77b4", lw=1.2, ls="--", zorder=6,
+                       label=f"RRT* + min-snap + LQI (map known): {q['t'][-1]:.2f} s")
+        ax.set_title(f"{d} (test seed {args.seed})", fontsize=16)
+        ax.legend(loc="upper left", fontsize=12)
     fig.suptitle("Bar forest, test maps: the PPO policy (depth camera + rays, no map) and the "
-                 "planner with the full map", fontsize=11)
+                 "planner with the full map\nbottom: top view (vertical bars dark, horizontal "
+                 "bars darker the higher they are)", fontsize=16)
+    fig.tight_layout()
     out = RES / "rl" / "rl_forest_3d.png"
-    fig.savefig(out, dpi=120, bbox_inches="tight")
-    plt.close(fig)
-    print("wrote", out)
-
-    fails = [k for k, r in rows.items() if not r["ok"] and r["crash"] == "obstacle"]
-    print("failures:", fails)
-    key = args.crash or next((k for k in fails if k.startswith("dense")), fails[0])
-    d, seed = key.split(":")
-    f = make_forest(int(seed), d)
-    z = np.load(LOGS / f"{d}_{seed}.npz")
-    p = z["pos"]
-    hit = hit_bar(f, p[-1])
-    fig = plt.figure(figsize=(16, 7))
-    ax = fig.add_subplot(1, 2, 1, projection="3d", computed_zorder=False)
-    top = fig.add_subplot(1, 2, 2)
-    forest(ax, f, hit)
-    ax.plot(*p.T, color="#d62728", lw=2.2, zorder=6, label=f"PPO ({label})")
-    ax.scatter(*p[-1], color="red", marker="x", s=80, zorder=9, label="collision")
-    for i, (a, b, r) in enumerate(zip(f.bars.a, f.bars.b, f.bars.r, strict=True)):
-        col = "red" if i == hit else "0.35" if a[2] != b[2] else str(0.85 - 0.2 * a[2])
-        if a[2] == b[2]:
-            top.plot([a[0], b[0]], [a[1], b[1]], color=col, lw=2 * r * 40, solid_capstyle="butt",
-                     zorder=1)
-        else:
-            top.add_patch(plt.Circle(a[:2], r, color=col, zorder=2))
-    top.plot(*p[:, :2].T, color="#d62728", lw=2.2, zorder=6)
-    top.scatter(*p[-1, :2], color="red", marker="x", s=80, zorder=9)
-    top.scatter(*f.start[:2], color="green", s=60, zorder=7)
-    top.scatter(*f.goal[:2], color="purple", s=60, zorder=7)
-    top.set(xlim=(-4, 4.5), ylim=(-4, 4), aspect="equal", xlabel="x [m]", ylabel="y [m]",
-            title="top view (hit bar red; horizontal bars darker the higher they are)")
-    ax.legend(loc="upper left", fontsize=8)
-    fig.suptitle(f"Failed flight on test map {d} / seed {seed}: {label} hits a bar after "
-                 f"{z['t'][-1]:.2f} s at {np.linalg.norm(z['vel'][-1]):.1f} m/s", fontsize=11)
-    out = RES / "rl" / "rl_crash_3d.png"
-    fig.savefig(out, dpi=120, bbox_inches="tight")
+    fig.savefig(out, dpi=110, bbox_inches="tight")
     plt.close(fig)
     print("wrote", out)
 
