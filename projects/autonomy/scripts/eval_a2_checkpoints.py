@@ -85,6 +85,12 @@ def _hp(cfg: dict, run: str) -> dict:
             "yaw_follow": hp.get("yaw_follow", 0.0)}
 
 
+def _start(cfg: dict, run: str) -> float:
+    """Steps [M] a run had before its own training (``init_steps``: started from another run)."""
+    v = next((a for a in cfg.get("ablation", []) if run.startswith(f"{a['name']}_s")), {})
+    return v.get("init_steps", 0) / 1e6
+
+
 def _task(cfg: dict):
     """(controller, validation specs, score) of the config's environment."""
     if cfg["base"].get("env") == "forest":
@@ -170,7 +176,7 @@ def plot(rows: list[dict], path: Path, cfg: dict) -> None:
     for i, run in enumerate(sorted({r["run"] for r in rows})):
         rr = sorted((int(r["steps"]), float(r["success"]), float(r["lap_median"]))
                     for r in rows if r["run"] == run)
-        x = [s / 1e6 for s, _, _ in rr]
+        x = [s / 1e6 + _start(cfg, run) for s, _, _ in rr]
         a1.plot(x, [100 * v for _, v, _ in rr], marker="o", ms=3.5, lw=1.2, color=cmap(i),
                 label=run)
         a2.plot(x, [v for _, _, v in rr], marker="o", ms=3.5, lw=1.2, color=cmap(i), label=run)
@@ -202,7 +208,7 @@ def plot_reward(out: Path, runs: list[str], path: Path, cfg: dict) -> None:
     cmap = plt.get_cmap("tab10")
     for i, run in enumerate(runs):
         rr = list(csv.DictReader((out / run / "progress.csv").open()))
-        ax.plot([int(r["time/total_timesteps"]) / 1e6 for r in rr],
+        ax.plot([int(r["time/total_timesteps"]) / 1e6 + _start(cfg, run) for r in rr],
                 [float(r["rollout/ep_rew_mean"]) for r in rr], lw=1.2, color=cmap(i), label=run)
     ax.set_xlabel("training steps [M]")
     ax.set_ylabel("mean episode reward")
@@ -217,7 +223,7 @@ def plot_reward(out: Path, runs: list[str], path: Path, cfg: dict) -> None:
     plt.close(fig)
 
 
-def plot_terms(out: Path, runs: list[str], path: Path) -> None:
+def plot_terms(out: Path, runs: list[str], path: Path, cfg: dict) -> None:
     """Reward terms per training episode (runs whose environment logs them, ``terms/*``)."""
     import matplotlib
 
@@ -235,7 +241,7 @@ def plot_terms(out: Path, runs: list[str], path: Path) -> None:
     fig, axes = plt.subplots(1, len(data), figsize=(4.8 * len(data), 3.6), squeeze=False)
     cmap = plt.get_cmap("tab10")
     for ax, (run, rr) in zip(axes[0], data.items(), strict=True):
-        x = [int(r["time/total_timesteps"]) / 1e6 for r in rr]
+        x = [int(r["time/total_timesteps"]) / 1e6 + _start(cfg, run) for r in rr]
         for i, k in enumerate(keys):
             y = np.convolve([float(r[f"terms/{k}"]) for r in rr], np.ones(20) / 20, "valid")
             ax.plot(x[19:], y, lw=1.2, color=cmap(i), label=k)
@@ -271,7 +277,7 @@ def main() -> None:
     runs = sorted({r["run"] for r in rows})
     plot_reward(Path(cfg["out"]), runs, Path(cfg["out"]) / "reward_over_steps.png", cfg)
     if _env(cfg) == "forest":
-        plot_terms(Path(cfg["out"]), runs, Path(cfg["out"]) / "terms_over_steps.png")
+        plot_terms(Path(cfg["out"]), runs, Path(cfg["out"]) / "terms_over_steps.png", cfg)
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
-J: 6.04032211053262
-crash_rate: 0.25
+J: 4.951555735803609
+crash_rate: 0.13333333333333333
 history: 4
-lap_median: 4.729166666666666
+lap_median: 3.8958333333333335
 model: projects/planning/results/rl/rl_il2_s0/best_model.zip
 rays:
   cam:
@@ -17,6 +17,7 @@ rays:
   stack: 3
   window: true
 run: rl_il2_s0
-steps: 3300000
-success: 0.75
+steps: 5200000
+success: 0.8666666666666667
 vecnormalize: projects/planning/results/rl/rl_il2_s0/best_vecnormalize.pkl
+yaw_follow: 0.0

@@ -18,3 +18,4 @@ run: rl_cam_s0
 steps: 4700000
 success: 0.1
 vecnormalize: projects/planning/results/rl/rl_cam_s0/best_vecnormalize.pkl
+yaw_follow: 0.0

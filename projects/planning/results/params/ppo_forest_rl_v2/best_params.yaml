@@ -14,3 +14,4 @@ run: rl_v2_s0
 steps: 2800000
 success: 0.23333333333333334
 vecnormalize: projects/planning/results/rl/rl_v2_s0/best_vecnormalize.pkl
+yaw_follow: 0.0

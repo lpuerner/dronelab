@@ -84,7 +84,25 @@ ablation:
      cnn: true, yaw_follow: 3.0,
      rays: {n_az: 8, elev: [0.0], range: 3.0, room: true, window: true, stack: 3,
             cam: {h_fov: 90.0, v_fov: 60.0, nx: 32, ny: 16}},
-     init_from: data/rl_init/rl_il2_4m}
+     init_from: data/rl_init/rl_il2_4m, init_steps: 4000000}  # init_steps: x offset in plots
+  # rl_il3 plateaus at 70-80 % with a constant learning rate (every update at the KL limit, the
+  # success flips on ~half the maps between neighbouring checkpoints). rl_il4: as rl_il3, the
+  # learning rate decays linearly to 0, started from the best rl_il3 checkpoint (6.5 M own steps;
+  # data/rl_init/rl_il3_6m5, a copy of data/rl_checkpoints/rl/rl_il3_s0/model_6500000_steps.*).
+  # rl_il5: as rl_il4, dense maps drawn twice as often (most failures are on dense maps)
+  - {name: rl_il4, gamma: 0.995, crash_v: 2.0, w_approach: 10.0, steps: 3000000,
+     goal_bonus: 50.0, w_time: 2.0, timeout_penalty: 20.0, w_align: 10.0, log_std_init: -1.6,
+     cnn: true, yaw_follow: 3.0, lr_linear: true,
+     rays: {n_az: 8, elev: [0.0], range: 3.0, room: true, window: true, stack: 3,
+            cam: {h_fov: 90.0, v_fov: 60.0, nx: 32, ny: 16}},
+     init_from: data/rl_init/rl_il3_6m5, init_steps: 10500000}
+  - {name: rl_il5, gamma: 0.995, crash_v: 2.0, w_approach: 10.0, steps: 3000000,
+     goal_bonus: 50.0, w_time: 2.0, timeout_penalty: 20.0, w_align: 10.0, log_std_init: -1.6,
+     cnn: true, yaw_follow: 3.0, lr_linear: true,
+     curriculum: [[0, [sparse, mid, dense, dense]]],
+     rays: {n_az: 8, elev: [0.0], range: 3.0, room: true, window: true, stack: 3,
+            cam: {h_fov: 90.0, v_fov: 60.0, nx: 32, ny: 16}},
+     init_from: data/rl_init/rl_il3_6m5, init_steps: 10500000}
   # - {name: rl_rays24, rays: {n_az: 8, elev: [-30.0, 0.0, 30.0], range: 3.0}}  # coarser sensor
   # - {name: rl_near, w_near: 2.0}     # penalty below 0.3 m clearance (~ progress reward at 2 m/s)
   # - {name: rl_net256, net: [256, 256]}
