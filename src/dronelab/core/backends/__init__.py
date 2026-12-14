@@ -4,7 +4,13 @@ __all__ = ["Backend", "DroneParams", "DroneState", "ImuMeasurement", "make_backe
 
 
 def make_backend(name: str = "pybullet", **kwargs) -> Backend:
-    """Factory so that controllers/benchmarks never import a simulator directly."""
+    """Create a simulator backend, so that controllers and benchmarks never import one directly.
+
+    Args:
+        name: backend name; only ``"pybullet"`` exists.
+        **kwargs: passed on to the backend, for PyBullet ``sim`` (``SimConfig``) and
+            ``dist`` (``DisturbanceConfig``).
+    """
     if name == "pybullet":
         from dronelab.core.backends.pybullet_backend import PyBulletBackend
 

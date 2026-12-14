@@ -22,15 +22,24 @@ MIN_SUCCESS = 0.95
 
 
 def success(r: dict) -> bool:
+    """True if the flight row ``r`` passed every gate in order without a crash."""
     return float(r["crashed"]) == 0 and float(r["gates_in_order"]) == float(r["gates_total"])
 
 
 def validation_specs(controller: str, gains: dict | None, **kw) -> list[EpisodeSpec]:
+    """The 40 validation gate courses (seeds 100-139) for ``controller`` with ``gains``; extra
+    keyword arguments go to every ``EpisodeSpec``.
+    """
     return [EpisodeSpec(controller, "gates", SPEED, s, gains=gains, gate_frames=True, **kw)
             for s in VAL_SEEDS]
 
 
 def race_score(rows: list[dict]) -> dict:
+    """Success rate, median lap time, crash rate and J of the flight rows of one candidate.
+
+    J is the mean lap time with a failed flight counted as the duration of the 1 m/s reference
+    course of the same seed.
+    """
     ok = [r for r in rows if success(r)]
     laps = [float(r["lap_time"]) if success(r)
             else make_course("gates", SPEED, int(r["seed"])).duration for r in rows]

@@ -43,12 +43,16 @@ class SplitConfig:
 
 
 def max_speed(seed: int, v_range: tuple[float, float]) -> float:
-    """Requested maximum speed of a generated flight (own stream, depends only on the seed)."""
+    """Requested maximum speed [m/s] of a generated flight, drawn uniformly from ``v_range``
+    (own random stream, depends only on the seed).
+    """
     return round(float(np.random.default_rng([seed, 555]).uniform(*v_range)), 3)
 
 
 def course_assignment(seed: int) -> tuple[str, str]:
-    """(family, controller) of a course flight: every family with every controller in turn."""
+    """(family, controller) of the course flight with ``seed``: every family with every controller
+    in turn.
+    """
     family = TUNE_FAMILIES[seed % len(TUNE_FAMILIES)]
     controller = COURSE_CONTROLLERS[(seed // len(TUNE_FAMILIES)) % len(COURSE_CONTROLLERS)]
     return family, controller
@@ -62,6 +66,16 @@ def split_specs(
     v_range: tuple[float, float] = (0.5, 3.0),
     dither_amp: float = 0.1,
 ) -> list[EpisodeSpec]:
+    """Episodes of one data split: excitation flights (dithered LQI) and course flights.
+
+    Args:
+        split: seed ranges of the excitation and course flights.
+        gains: tuned gains per controller name (``None`` = defaults).
+        out_dir: flight logs are written here.
+        world: ``"real"`` or ``"ideal"``.
+        v_range: range of the requested maximum speed [m/s].
+        dither_amp: size of the excitation signal (see ``DitheredController``).
+    """
     out = Path(out_dir)
     specs = []
     for seed in range(*split.excitation):
@@ -85,7 +99,9 @@ def split_specs(
 
 
 def overlapping_seeds(splits: dict[str, SplitConfig]) -> set[int]:
-    """Seeds that appear in more than one split or kind (must be empty)."""
+    """Seeds that appear in more than one split or kind (must be empty); ``splits`` maps split
+    names to their seed ranges.
+    """
     seen: dict[int, str] = {}
     dup = set()
     for name, sp in splits.items():

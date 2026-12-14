@@ -1,8 +1,7 @@
 """Tune controllers with the fixed protocol (see dronelab/control/tuning/protocol.py).
 
     python projects/control/scripts/tune.py --controller pid lqr lqi --trials 200 --processes 2
-    python projects/control/scripts/tune.py --controller lqi --world ideal \
-        --out projects/control/results/tuning          # stage-1 setting (ideal world)
+    python projects/control/scripts/tune.py --controller lqi --world ideal   # ideal-world check
 """
 
 from __future__ import annotations
@@ -23,8 +22,7 @@ def main() -> None:
     ap.add_argument("--no-validate", action="store_true",
                     help="pilot: only run the trials, no top-k validation (study continues later)")
     ap.add_argument("--out", default=None,
-                    help="default projects/control/results/tuning_<world> "
-                         "(stage-1 results of the ideal world: projects/control/results/tuning)")
+                    help="default projects/control/results/tuning_<world>")
     args = ap.parse_args()
     out = args.out or f"projects/control/results/tuning_{args.world}"
     for name in args.controller:

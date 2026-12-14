@@ -78,6 +78,12 @@ class _DisturbedAviary(CtrlAviary):
                              physicsClientId=cid)
 
     def configure(self, aero: AeroConfig, rotor_xy: np.ndarray) -> None:
+        """Set the extra aerodynamics and precompute the hover induced velocity.
+
+        Args:
+            aero: sizes of the extra effects (body drag, axial inflow, blade flapping).
+            rotor_xy: rotor positions (4, 2) in the body frame [m].
+        """
         self.aero = aero
         self.rotor_xy = np.asarray(rotor_xy, dtype=float)
         self._rotor_list = self.rotor_xy.tolist()
@@ -88,7 +94,17 @@ class _DisturbedAviary(CtrlAviary):
 def inflow_thrust_change(cfg: AeroConfig, rpm, v_body, w_body, kf: float, rotor_xy,
                          v_h: float) -> list[float]:
     """Thrust change of each rotor [N] from the axial inflow v_ax,i = v_z + (w x r_i)_z
-    (climbing or the rising side of a rolling drone loses thrust)."""
+    (climbing or the rising side of a rolling drone loses thrust).
+
+    Args:
+        cfg: aerodynamics config; ``inflow_coeff`` scales the effect.
+        rpm: applied motor speeds (4,) [RPM].
+        v_body: velocity in the body frame (3,) [m/s].
+        w_body: body rates (3,) [rad/s].
+        kf: thrust coefficient [N / RPM^2].
+        rotor_xy: rotor positions (4, 2) in the body frame [m].
+        v_h: induced velocity in hover [m/s]; the change is relative to it, capped at +-50 %.
+    """
     out = []
     for i in range(4):
         x, y = rotor_xy[i][0], rotor_xy[i][1]
@@ -113,6 +129,16 @@ def aero_wrench(
     1) quadratic body drag, 2) axial-inflow thrust change per rotor (force along body z plus
     its moment arm), 3) blade-flapping moment. All zero in hover. Plain Python on purpose:
     this runs in every physics sub-step and small NumPy arrays cost more than the maths.
+
+    Args:
+        cfg: sizes of the three effects (``AeroConfig``).
+        rpm: applied motor speeds (4,) [RPM].
+        R: rotation matrix body -> world (3, 3).
+        vel: velocity in the world frame (3,) [m/s].
+        ang_vel: angular velocity in the world frame (3,) [rad/s].
+        kf: thrust coefficient [N / RPM^2].
+        rotor_xy: rotor positions (4, 2) in the body frame [m].
+        v_h: induced velocity in hover [m/s].
     """
     R = [[float(R[i][j]) for j in range(3)] for i in range(3)]
     v = [float(vel[0]), float(vel[1]), float(vel[2])]
@@ -209,6 +235,9 @@ class PyBulletBackend(Backend):
         init_vel: np.ndarray | None = None,
         init_ang_vel: np.ndarray | None = None,
     ) -> DroneState:
+        """Start a new episode; arguments as in ``Backend.reset``. The motors start at hover
+        speed.
+        """
         if seed is not None:
             self._rng = np.random.default_rng(seed)
             self._gust.rng = self._rng
@@ -246,6 +275,11 @@ class PyBulletBackend(Backend):
         return self._state
 
     def step(self, rpm: np.ndarray) -> DroneState:
+        """Apply the motor lag, wind, gusts and extra aerodynamics, then run the PyBullet sub-steps.
+
+        Args:
+            rpm: commanded motor speeds (4,) [RPM].
+        """
         rpm = np.clip(np.asarray(rpm, dtype=float), 0.0, self._params.max_rpm)
         applied = self._motor.step(rpm, self.dt)
         self._applied = applied.copy()

@@ -74,7 +74,19 @@ def gate_corners(g: Gate) -> np.ndarray:
 
 def gate_observation(s: DroneState, gates: list[Gate], nxt: int,
                      last_action: np.ndarray) -> np.ndarray:
-    """Observation of the gate policy, shared by the environment and the benchmark wrapper."""
+    """Observation of the gate policy, shared by the environment and the benchmark wrapper.
+
+    Args:
+        s: current state.
+        gates: all gates of the course, in passing order.
+        nxt: index of the next gate to pass; behind the last gate a virtual finish gate
+            ``FINISH_DIST`` beyond it is shown.
+        last_action: the previous policy action (4,).
+
+    Returns the corners of the next ``N_NEXT`` gates relative to the drone (body frame), then
+    velocity (body frame), the first two columns of the attitude, body rates, height and the
+    last action.
+    """
     R = quat_to_rot(s.quat)
     last = gates[-1]
     finish = replace(last, center=last.center + FINISH_DIST * last.normal)

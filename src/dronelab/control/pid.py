@@ -64,7 +64,12 @@ class CascadedPID(Controller):
 
     # ----------------------------------------------------------------- loops
     def position_control(self, s: DroneState, ref: Reference) -> np.ndarray:
-        """Desired thrust vector in the world frame [N]."""
+        """Desired thrust vector in the world frame [N].
+
+        Args:
+            s: current state.
+            ref: reference position, velocity and acceleration (feed-forward).
+        """
         g = self.g
         e_p, e_v = ref.pos - s.pos, ref.vel - s.vel
         self.i_pos = np.clip(self.i_pos + e_p * self.dt, -1.0, 1.0)
@@ -76,7 +81,11 @@ class CascadedPID(Controller):
             self.p.mass * (acc + np.array([0.0, 0.0, self.p.gravity])))
 
     def limit_thrust_vector(self, f: np.ndarray) -> np.ndarray:
-        """Keep a minimum upward thrust, the tilt limit and the thrust limit."""
+        """Keep a minimum upward thrust, the tilt limit and the thrust limit.
+
+        Args:
+            f: desired thrust vector in the world frame (3,) [N].
+        """
         f = f.copy()
         f[2] = max(f[2], 0.1 * self.p.mass * self.p.gravity)
         # limit tilt: shrink the horizontal part
@@ -91,6 +100,9 @@ class CascadedPID(Controller):
 
     @staticmethod
     def desired_rotation(f: np.ndarray, yaw: float) -> np.ndarray:
+        """Attitude (body -> world) whose z axis points along the thrust vector ``f`` (3,) and whose
+        x axis points as close as possible to the heading ``yaw`` [rad].
+        """
         z_b = f / np.linalg.norm(f)
         x_c = np.array([np.cos(yaw), np.sin(yaw), 0.0])
         y_b = np.cross(z_b, x_c)
@@ -98,14 +110,25 @@ class CascadedPID(Controller):
         return np.column_stack([np.cross(y_b, z_b), y_b, z_b])
 
     def attitude_control(self, R: np.ndarray, R_des: np.ndarray) -> np.ndarray:
-        """Desired body rates from the geometric attitude error (Lee et al.)."""
+        """Desired body rates [rad/s] from the geometric attitude error (Lee et al.).
+
+        Args:
+            R: current attitude, rotation matrix body -> world.
+            R_des: desired attitude, rotation matrix body -> world.
+        """
         E = R_des.T @ R - R.T @ R_des
         e_R = 0.5 * np.array([E[2, 1], E[0, 2], E[1, 0]])
         k = np.array([self.g.att_kp_rp, self.g.att_kp_rp, self.g.att_kp_yaw])
         return np.clip(-k * e_R, -self.max_rate, self.max_rate)
 
     def rate_control(self, thrust: float, w_des: np.ndarray, s: DroneState) -> np.ndarray:
-        """Collective thrust [N] + desired body rates [rad/s] -> motor RPM."""
+        """Collective thrust [N] + desired body rates [rad/s] -> motor RPM.
+
+        Args:
+            thrust: collective thrust [N].
+            w_des: desired body rates (3,) [rad/s].
+            s: current state (its body rates are compared with ``w_des``).
+        """
         R = quat_to_rot(s.quat)
         w = R.T @ s.ang_vel  # world -> body
         e = w_des - w

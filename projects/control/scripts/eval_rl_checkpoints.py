@@ -8,7 +8,7 @@ validation episodes of the tuning protocol, as in ``train_rl.py``. Rows go to
 ``<run>/best_model.zip`` + ``best_vecnormalize.pkl`` (``best_checkpoint.json``). The best run
 of each group (``final_*`` -> ``tuning_real/ppo``, ``dr_*`` -> ``tuning_real/ppo_dr``,
 ``abl_<name>_*`` -> ``tuning_real/ppo_abl_<name>``) becomes the benchmark parameter set.
-Figure ``j_over_steps.png``: validation J over training steps, LQI / INDI for reference.
+Figure ``training.png``: training reward of the final runs.
 """
 
 from __future__ import annotations
@@ -110,48 +110,6 @@ PANELS = (  # (title, runs); other runs (pre-checks, single ablations) only in c
 )
 
 
-def plot(cfg: dict, rows: list[dict], path: Path) -> None:
-    import matplotlib
-
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-
-    from dronelab.core.eval.plots import save_captioned
-
-    fig, axes = plt.subplots(1, len(PANELS), figsize=(12.0, 3.8), sharey=True)
-    cmap = plt.get_cmap("tab10")
-    for ax, (title, runs) in zip(axes, PANELS, strict=True):
-        for i, run in enumerate(runs):
-            rr = sorted((int(r["steps"]), float(r["J"]), float(r["crash_rate"]))
-                        for r in rows if r["run"] == run)
-            if not rr:
-                continue
-            x = [s / 1e6 for s, _, _ in rr]
-            ax.plot(x, [j for _, j, _ in rr], marker="o", ms=3.5, lw=1.2, color=cmap(i),
-                    label=run)
-            cx = [s / 1e6 for s, _, c in rr if c > 0]
-            ax.scatter(cx, [j for _, j, c in rr if c > 0], s=40, facecolors="none",
-                       edgecolors=cmap(i), lw=1.0)
-        for c, ls in (("lqi", "--"), ("indi", ":")):
-            f = PARAMS / c / "summary.json"
-            if f.exists():
-                j = json.loads(f.read_text())["validation_selected"]["J"]
-                ax.axhline(j, color="#6b6a66", ls=ls, lw=1.0, label=f"{c.upper()} (tuned) {j:.2f}")
-        ax.set_yscale("log")
-        ax.set_title(title, fontsize=9)
-        ax.set_xlabel("training steps [M]")
-        ax.grid(True, color="#e4e3df", lw=0.8)
-        ax.legend(frameon=False, fontsize=7)
-    axes[0].set_ylabel("validation J (lower is better)")
-    fig.tight_layout()
-    save_captioned(fig, path, "R3: validation J over training",
-                   "Test: every saved PPO checkpoint flown on the 40 validation episodes of the "
-                   "tuning protocol (seeds 100-139), same objective J as for PID / LQI / INDI. "
-                   "Shown: J per checkpoint (log scale); open circles = checkpoints with crashes; "
-                   "dashed / dotted = tuned LQI / INDI.")
-    plt.close(fig)
-
-
 def plot_training(cfg: dict, path: Path, runs=("final_s0", "final_s1", "final_s2")) -> None:
     """Training reward of the final runs (README)."""
     import matplotlib
@@ -194,7 +152,6 @@ def main() -> None:
     with open(table) as f:
         rows = list(csv.DictReader(f))
     select(cfg, rows)
-    plot(cfg, rows, OUT / cfg["name"] / "j_over_steps.png")
     plot_training(cfg, OUT / cfg["name"] / "training.png")
 
 

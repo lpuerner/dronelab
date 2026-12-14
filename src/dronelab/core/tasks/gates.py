@@ -28,7 +28,7 @@ class Gate:
         return lat / np.linalg.norm(lat)
 
     def frame_hit(self, pos: np.ndarray, radius: float = DRONE_RADIUS) -> bool:
-        """True if a sphere at ``pos`` touches one of the four frame bars."""
+        """True if a sphere of ``radius`` [m] at ``pos`` (3,) touches one of the four frame bars."""
         lat = self.lateral
         up = np.array([0.0, 0.0, 1.0])
         hw, hh = (self.width + self.bar) / 2, (self.height + self.bar) / 2  # bar centre lines
@@ -43,7 +43,9 @@ class Gate:
         return False
 
     def clearance(self, q: np.ndarray) -> float:
-        """Distance of a point in the gate plane to the nearest opening edge (< 0: outside)."""
+        """Distance [m] of a point ``q`` (3,) in the gate plane to the nearest opening edge
+        (< 0: outside the opening).
+        """
         rel = q - self.center
         return min(self.width / 2 - abs(float(np.dot(rel, self.lateral))),
                    self.height / 2 - abs(float(rel[2])))

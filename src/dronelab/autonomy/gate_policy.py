@@ -29,6 +29,7 @@ class PPOGateController(PPOController):
         self.tracker, self.p_prev = None, None
 
     def set_course(self, course) -> None:
+        """Keep the gates of ``course`` and start counting passed gates from the first."""
         super().set_course(course)
         self.tracker = GateTracker(list(course.gates))
 

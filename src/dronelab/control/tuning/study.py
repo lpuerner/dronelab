@@ -48,7 +48,18 @@ def tune(
     sampler_seed: int = 0,
     validate: bool = True,
 ) -> dict:
-    """``validate=False``: only run the trials (a pilot); the same study continues later."""
+    """Tune one controller with the protocol: Optuna TPE, then top-k validation.
+
+    Args:
+        controller: key of ``SEARCH_SPACES``.
+        n_trials: total number of trials (a resumed study only runs the missing ones).
+        processes: parallel episodes per trial.
+        out_dir: results go to ``<out_dir>/<controller>/`` (``study.db``, ``trials.csv``,
+            ``validation.csv``, ``best_params.yaml``).
+        world: ``"real"`` or ``"ideal"``.
+        sampler_seed: seed of the TPE sampler.
+        validate: ``False`` only runs the trials (a pilot); the same study continues later.
+    """
     space = SEARCH_SPACES[controller]
     out = Path(out_dir) / controller
     out.mkdir(parents=True, exist_ok=True)

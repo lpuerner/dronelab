@@ -136,11 +136,13 @@ class EpisodePool:
         self._pool = get_context("spawn").Pool(processes) if processes > 1 else None
 
     def map(self, specs: list[EpisodeSpec]) -> list[dict]:
+        """Run all ``specs`` and return one result row per spec, in input order."""
         if self._pool is None:
             return [run_spec(s) for s in specs]
         return self._pool.map(run_spec, specs, chunksize=1)
 
     def imap(self, specs: list[EpisodeSpec]):
+        """Run all ``specs`` and yield the result rows as they finish (order not kept)."""
         if self._pool is None:
             return (run_spec(s) for s in specs)
         return self._pool.imap_unordered(run_spec, specs, chunksize=1)

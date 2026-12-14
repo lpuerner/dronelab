@@ -22,6 +22,15 @@ class DitherSignal:
     def __init__(self, seed: int, ctrl_dt: float, n_freq: int = 4,
                  f_range: tuple[float, float] = (0.3, 6.0),
                  hold_range: tuple[float, float] = (0.05, 0.4)):
+        """Random multisine + pseudo-random binary signal per wrench channel, in [-1, 1].
+
+        Args:
+            seed: draws frequencies, phases and switching times.
+            ctrl_dt: control period [s].
+            n_freq: number of sines per channel.
+            f_range: frequency range of the sines [Hz].
+            hold_range: range of the hold time of the binary part [s].
+        """
         rng = np.random.default_rng([seed, 31337])
         self.dt = ctrl_dt
         self.freq = rng.uniform(*f_range, (4, n_freq))
@@ -51,6 +60,16 @@ class DitherSignal:
 class DitheredController(Controller):
     def __init__(self, base: Controller, params: DroneParams, ctrl_dt: float, seed: int,
                  amp: float = 0.1, t_on: float = 1.0):
+        """Adds ``DitherSignal`` to the thrust and torques that ``base`` commands.
+
+        Args:
+            base: the controller that flies the course.
+            params: drone parameters (for the mixer and the signal scale).
+            ctrl_dt: control period [s].
+            seed: seed of the signal.
+            amp: signal size as a fraction of hover thrust and of half the maximum torque.
+            t_on: the signal starts after this time [s], so the take-off is undisturbed.
+        """
         self.base, self.amp, self.t_on, self.dt = base, amp, t_on, ctrl_dt
         self.name = f"{base.name}+dither"
         self.mixer = Mixer(params)

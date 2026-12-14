@@ -8,7 +8,7 @@ steps_search: 1000000
 steps_final: 3000000
 seeds_final: [0, 1, 2]
 seeds_dr: [0]
-steps_dr: 1000000        # 3 M final runs got worse after ~1 M steps (j_over_steps.png)
+steps_dr: 1000000        # 3 M final runs got worse after ~1 M steps (validation J in checkpoints.csv)
 # Ablation of the late instability: best configuration with one change, seed 0, 2 M steps.
 steps_ablation: 1500000   # lr1e-4, wdact03, jreward ran 2 M; best checkpoints mostly < 1.5 M
 ablation:

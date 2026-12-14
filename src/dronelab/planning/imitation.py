@@ -38,7 +38,14 @@ _NOWHERE = Bars(np.array([[100.0, 100.0, 0.0]]), np.array([[100.0, 100.0, 1.0]])
 
 @lru_cache(maxsize=1600)
 def expert_course(seed: int, density: str, acc_frac: float = ACC_FRAC):
-    """The planned flight course of map (seed, density), or None if the back end fails."""
+    """The planned flight course of map ``(seed, density)`` (A* + shortcut + spline), or None if
+    the back end fails.
+
+    Args:
+        seed: map seed.
+        density: map density.
+        acc_frac: acceleration budget as a fraction of g.
+    """
     f = make_forest_cached(seed, density)
     return flight_course(f, shortcut(f, astar(f)), "spline", acc_frac)
 
@@ -138,10 +145,21 @@ class LocalExpert:
 
 def rollout(env, student, beta: float, rng: np.random.Generator,
             local: bool = False) -> dict | None:
-    """One episode of ``env`` (a ForestEnv): each step the expert's action is executed with
-    probability ``beta``, else the student's (``student(obs)``, None: expert only; ``own`` marks
-    those steps); every step is labelled with the expert's action. ``local``:
-    :class:`LocalExpert`, else the map expert. None if the expert has no plan at the start."""
+    """One episode with a mix of expert and student actions, every step labelled by the expert.
+
+    Args:
+        env: a ForestEnv.
+        student: ``student(obs) -> action``; None flies the expert only.
+        beta: probability that the expert's action is executed in a step (else the student's,
+            marked ``own``).
+        rng: random generator for that choice.
+        local: label with :class:`LocalExpert` (knows only the bars seen so far), else with
+            the map expert.
+
+    Returns a dict with observations, expert actions (labels), rewards, the ``own`` mask,
+    whether the goal was reached, the crash reason and the density; None if the expert has no
+    plan at the start.
+    """
     obs, _ = env.reset()
     if local:
         expert = LocalExpert(env.bars, env.goal, env.map_seed, env.density, env.p, env.dt,

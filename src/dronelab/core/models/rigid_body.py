@@ -16,6 +16,7 @@ from dronelab.core.backends.base import DroneParams
 
 
 def rot_from_rpy(rpy: np.ndarray) -> np.ndarray:
+    """Rotation matrix body -> world from roll, pitch, yaw [rad] (ZYX convention, as PyBullet)."""
     r, p, y = rpy
     cr, sr, cp, sp, cy, sy = np.cos(r), np.sin(r), np.cos(p), np.sin(p), np.cos(y), np.sin(y)
     return np.array(
@@ -40,7 +41,12 @@ def quat_to_rot(q: np.ndarray) -> np.ndarray:
 
 
 def mixer_matrix(params: DroneParams) -> np.ndarray:
-    """Maps squared motor speeds (rpm^2, shape 4) to [T, tau_x, tau_y, tau_z]."""
+    """Matrix (4, 4) that maps squared motor speeds [RPM^2] to [T, tau_x, tau_y, tau_z].
+
+    Args:
+        params: drone parameters (thrust and torque coefficients, rotor positions, spin
+            directions).
+    """
     kf, km = params.kf, params.km
     x, y = params.rotor_xy[:, 0], params.rotor_xy[:, 1]
     return np.vstack(
@@ -54,6 +60,7 @@ def mixer_matrix(params: DroneParams) -> np.ndarray:
 
 
 def euler_rates(rpy: np.ndarray, omega_body: np.ndarray) -> np.ndarray:
+    """Time derivative of roll, pitch, yaw for the body rates ``omega_body`` (3,) [rad/s]."""
     r, p, _ = rpy
     wx, wy, wz = omega_body
     return np.array(
@@ -66,6 +73,13 @@ def euler_rates(rpy: np.ndarray, omega_body: np.ndarray) -> np.ndarray:
 
 
 def state_derivative(x: np.ndarray, u: np.ndarray, params: DroneParams) -> np.ndarray:
+    """Rigid-body dynamics dx/dt (no drag, no motor lag).
+
+    Args:
+        x: state (12,): position, velocity (world), roll/pitch/yaw, body rates.
+        u: input (4,): total thrust [N] and body torques [Nm].
+        params: mass, inertia and gravity.
+    """
     v, rpy, w = x[3:6], x[6:9], x[9:12]
     J = params.inertia
     R = rot_from_rpy(rpy)
@@ -75,6 +89,7 @@ def state_derivative(x: np.ndarray, u: np.ndarray, params: DroneParams) -> np.nd
 
 
 def rk4_step(x: np.ndarray, u: np.ndarray, params: DroneParams, dt: float) -> np.ndarray:
+    """One Runge-Kutta-4 step of ``state_derivative``; ``x``, ``u`` as there, ``dt`` [s]."""
     k1 = state_derivative(x, u, params)
     k2 = state_derivative(x + 0.5 * dt * k1, u, params)
     k3 = state_derivative(x + 0.5 * dt * k2, u, params)

@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from dronelab.core.config import AeroConfig, DisturbanceConfig
-from dronelab.core.eval.scenarios import LEGACY_ORDER, SCENARIOS, scenario_order
+from dronelab.core.eval.scenarios import SCENARIOS, scenario_order
 from dronelab.core.world import WORLDS, resolve
 
 pytest.importorskip("gym_pybullet_drones")
@@ -86,14 +86,13 @@ def test_resolve_world_and_scenario():
         resolve("moon")
 
 
-# 20 scenarios in the real world; stage-1 CSVs keep their own order.
+# 20 scenarios in the real world, in protocol order; unknown names go last.
 def test_scenario_set():
     assert len(SCENARIOS) == 20 and "aero" not in SCENARIOS and "motor_0.02" not in SCENARIOS
     assert SCENARIOS["ideal"].world == "ideal" and set(WORLDS) >= {"ideal", "real"}
     assert all(s.world is None for n, s in SCENARIOS.items() if n != "ideal")
-    assert scenario_order({"aero", "nominal", "motor_0.02"}) == ["nominal", "motor_0.02", "aero"]
+    assert scenario_order({"aero", "nominal", "motor_0.02"}) == ["nominal", "aero", "motor_0.02"]
     assert scenario_order({"ideal", "nominal"}) == ["nominal", "ideal"]
-    assert len(LEGACY_ORDER) == 21
 
 
 # In PyBullet the flapping moment must turn the nose up in forward flight (torque frame check).

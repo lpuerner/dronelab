@@ -41,6 +41,14 @@ class Trajectory:
 
 
 def check_crash(t: float, pos: np.ndarray, rpy: np.ndarray, arena: ArenaConfig) -> str | None:
+    """Crash reason (``"tilt"``, ``"out_of_bounds"``, ``"ground"``) or ``None``.
+
+    Args:
+        t: time since the start [s]; ground contact only counts after the grace time.
+        pos: position (3,) [m].
+        rpy: roll, pitch, yaw [rad].
+        arena: limits (tilt, arena size, height, ground grace time).
+    """
     if np.any(np.abs(rpy[:2]) > np.deg2rad(arena.max_tilt_deg)):
         return "tilt"
     if np.any(np.abs(pos[:2]) > arena.half_size) or pos[2] > arena.max_height:
@@ -53,7 +61,13 @@ def check_crash(t: float, pos: np.ndarray, rpy: np.ndarray, arena: ArenaConfig) 
 def sample_initial_state(
     start: np.ndarray, seed: int, cfg: InitNoiseConfig | None
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Random start offset, attitude and velocity; depends only on the seed."""
+    """Random start offset, attitude and velocity; depends only on the seed.
+
+    Args:
+        start: nominal start position (3,) [m].
+        seed: episode seed.
+        cfg: size of the random offsets; ``None`` or disabled gives the nominal start at rest.
+    """
     if cfg is None or not cfg.enabled:
         return np.asarray(start, float), np.zeros(3), np.zeros(3)
     rng = np.random.default_rng([seed, 7919])  # independent of controller and course
@@ -83,15 +97,24 @@ def run_episode(
 ) -> Trajectory:
     """Fly ``course`` to its end (or the first crash).
 
-    ``gate_frames`` (autonomy): touching a gate frame is a crash, and the episode ends
-    ``finish_time`` after the last gate was passed in order. ``true_gates`` (A4 map-error
-    test): the controller gets ``course`` with erroneous gates, collisions, passes and the
-    logged gates use these.
-
-    ``obstacles`` (planning, e.g. ``dronelab.planning.forest.Bars``): object with
-    ``distance(pos)`` to the nearest surface; closer than ``DRONE_RADIUS`` is a crash. ``goal``:
-    a gate without frame at the goal; the episode ends when the drone crosses its plane, inside
-    the opening (reached, fly-through) or outside (crash ``goal_missed``).
+    Args:
+        backend: simulator; it is reset at the start of the episode.
+        controller: controller under test; reset at the start, ``set_course`` is called if
+            it has one.
+        course: reference to follow (and gates, if any).
+        arena: crash limits; default ``ArenaConfig()``.
+        seed: episode seed (start state, gusts, sensor noise).
+        stop_on_crash: end the episode at the first crash.
+        init_noise: random start offsets (``sample_initial_state``); ``None`` = nominal start.
+        gate_frames: autonomy: touching a gate frame is a crash, and the episode ends
+            ``finish_time`` [s] after the last gate was passed in order.
+        finish_time: see ``gate_frames``.
+        true_gates: A4 map-error test: the controller gets ``course`` with erroneous gates;
+            collisions, passes and the logged gates use these.
+        obstacles: planning, e.g. ``dronelab.planning.forest.Bars``: object with
+            ``distance(pos)`` to the nearest surface; closer than ``DRONE_RADIUS`` is a crash.
+        goal: a gate without frame at the goal; the episode ends when the drone crosses its
+            plane, inside the opening (reached) or outside (crash ``goal_missed``).
     """
     arena = arena or ArenaConfig()
     p0, rpy0, v0 = sample_initial_state(course.start, seed, init_noise)

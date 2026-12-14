@@ -64,6 +64,7 @@ MAX_ERR_J = 1.5  # [m] hover take-off starts 1.2 m below the reference
 
 
 def load_pid_gains(path: str = PID_GAINS) -> dict:
+    """Read a gains YAML (default: the tuned PID, whose rate loop runs below the PPO policy)."""
     with open(path) as f:
         return yaml.safe_load(f)
 
@@ -75,6 +76,18 @@ def _yaw_frame(yaw: float) -> np.ndarray:
 
 def observation(s: DroneState, ref: Reference, preview: list[np.ndarray],
                 last_action: np.ndarray) -> np.ndarray:
+    """Observation vector (32 values) of the tracking policy, in the yaw frame of the drone.
+
+    Args:
+        s: current state.
+        ref: reference now (position, velocity, acceleration).
+        preview: reference positions 0.2, 0.4 and 0.6 s ahead (world frame).
+        last_action: the previous policy action (4,).
+
+    Returns position and velocity error, reference acceleration, the three preview points
+    relative to the drone, the first two columns of the attitude, body rates, height and the
+    last action.
+    """
     R = quat_to_rot(s.quat)
     Ry = _yaw_frame(float(s.rpy[2])).T  # world -> yaw frame
     rel = [Ry @ (p - s.pos) for p in preview]

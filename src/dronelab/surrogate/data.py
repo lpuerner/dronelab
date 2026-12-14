@@ -64,6 +64,7 @@ class Flight:
 
 
 def load_flight(path: str | Path) -> Flight:
+    """Load one logged flight (``.npz`` from ``save_flight``) as float32 tensors."""
     path = Path(path)
     with np.load(path) as d:
         def t(k):
@@ -83,7 +84,14 @@ def load_flight(path: str | Path) -> Flight:
 
 def load_split(folder: str | Path, pattern: str = "*.npz", min_len: int = 2,
                exclude: tuple[str, ...] = ()) -> list[Flight]:
-    """All flights of a folder (sorted by name); ``exclude`` drops names containing a token."""
+    """All flights of a folder (sorted by name).
+
+    Args:
+        folder: folder with ``.npz`` flight logs.
+        pattern: file pattern inside the folder.
+        min_len: flights with fewer steps are dropped.
+        exclude: flights whose name contains one of these tokens are dropped.
+    """
     files = sorted(Path(folder).glob(pattern))
     flights = [load_flight(f) for f in files if not any(e in f.stem for e in exclude)]
     return [f for f in flights if len(f) >= min_len]
@@ -111,6 +119,13 @@ _SEG_KEYS = ("pos", "vel", "rot", "omega", "u", "applied")
 
 
 def make_segments(flights: list[Flight], length: int, stride: int) -> Segments:
+    """Cut flights into windows of ``length`` consecutive steps.
+
+    Args:
+        flights: the flights to cut; shorter ones are skipped.
+        length: steps per window (warm-up + horizon + 1).
+        stride: steps between the starts of two windows.
+    """
     parts: dict[str, list[torch.Tensor]] = {k: [] for k in _SEG_KEYS}
     for f in flights:
         n = len(f) - length + 1

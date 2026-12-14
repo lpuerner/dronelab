@@ -21,11 +21,12 @@ _COSTS = np.linalg.norm(_OFFSETS, axis=1) * RES
 
 
 def path_length(pts: np.ndarray) -> float:
+    """Length [m] of the polyline through ``pts`` (k, 3)."""
     return float(np.linalg.norm(np.diff(pts, axis=0), axis=1).sum())
 
 
 def astar(forest: Forest) -> np.ndarray | None:
-    """Waypoints (k, 3) from start to goal through free cell centres, or None."""
+    """Waypoints (k, 3) from start to goal of ``forest`` through free cell centres, or None."""
     occ = np.pad(forest.occ, 1, constant_values=True)  # border: no bounds checks needed
     shape = occ.shape
     strides = np.array([shape[1] * shape[2], shape[2], 1])
@@ -72,7 +73,12 @@ def astar(forest: Forest) -> np.ndarray | None:
 
 
 def shortcut(forest: Forest, pts: np.ndarray) -> np.ndarray:
-    """Greedy line-of-sight smoothing: from each kept point jump to the farthest visible one."""
+    """Greedy line-of-sight smoothing: from each kept point jump to the farthest visible one.
+
+    Args:
+        forest: map (for the free-segment test).
+        pts: waypoints (k, 3) from start to goal.
+    """
     out, i = [pts[0]], 0
     while i < len(pts) - 1:
         j = len(pts) - 1
@@ -85,7 +91,16 @@ def shortcut(forest: Forest, pts: np.ndarray) -> np.ndarray:
 
 def rrt_star(forest: Forest, seed: int = 0, iters: int = 5000, step: float = 0.5,
              radius: float = 1.0, goal_bias: float = 0.05) -> np.ndarray | None:
-    """Waypoints (k, 3) from start to goal, or None if the goal was never connected."""
+    """Waypoints (k, 3) from start to goal, or None if the goal was never connected.
+
+    Args:
+        forest: map.
+        seed: extra seed, so several RRT* runs on the same map differ.
+        iters: number of samples.
+        step: maximal edge length [m].
+        radius: rewiring radius [m].
+        goal_bias: probability of sampling the goal.
+    """
     rng = np.random.default_rng([forest.seed, seed, 777])
     lo = np.array([SPACE[0, 0], SPACE[1, 0], Z_FLY[0]])
     hi = np.array([SPACE[0, 1], SPACE[1, 1], Z_FLY[1]])

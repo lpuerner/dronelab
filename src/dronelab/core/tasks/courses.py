@@ -73,6 +73,9 @@ class _Path:
         self.curv = (p2 - np.sum(p2 * self.tan, axis=1, keepdims=True) * self.tan) / speed**2
 
     def at(self, s: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Position, unit tangent and curvature vector at arc length ``s`` [m] (clamped to the
+        path).
+        """
         x = min(max(s, 0.0), self.length) / self.ds
         i = min(int(x), len(self.s) - 2)
         f = x - i
@@ -105,7 +108,7 @@ class _SpeedProfile:
         return 2 * self.t_acc + self.t_cruise
 
     def many(self, t: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """Vectorised version of ``__call__``."""
+        """Arc length, speed and acceleration along the path for an array of times ``t`` [s]."""
         out = np.array([self(float(x)) for x in np.atleast_1d(t)])  # cheap scalar maths
         return out[:, 0], out[:, 1], out[:, 2]
 
@@ -162,6 +165,7 @@ class _VariableSpeedProfile:
         return float(self._t[-1])
 
     def many(self, t: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Arc length, speed and acceleration along the path for an array of times ``t`` [s]."""
         out = np.array([self(float(x)) for x in np.atleast_1d(t)])
         return out[:, 0], out[:, 1], out[:, 2]
 
@@ -217,6 +221,7 @@ class Course:
         return self.path.length if self.path else 0.0
 
     def reference(self, t: float) -> Reference:
+        """Reference (position, velocity, acceleration, yaw) at time ``t`` [s] since the start."""
         if self.path is None:
             return Reference(pos=self.setpoint.copy(), vel=np.zeros(3))
         s, sd, sdd = self.profile(t)
@@ -359,7 +364,14 @@ def make_course(
 ) -> Course:
     """Deterministic course for ``(family, speed, seed, speed_profile)``.
 
-    With ``speed_profile="variable"``, ``speed`` is the maximum cruise speed.
+    Args:
+        family: ``hover``, ``figure8``, ``helix``, ``waypoints`` or ``gates``.
+        speed: cruise speed along the path [m/s]; with ``speed_profile="variable"`` the
+            maximum cruise speed.
+        seed: draws the random shape (size, orientation, waypoints, gates).
+        limits: feasibility limits (thrust, tilt, acceleration); default ``CourseLimits()``.
+        speed_profile: ``"constant"`` (benchmark) or ``"variable"`` (surrogate data: speed
+            changes piece by piece).
     """
     if family not in _FAMILY_ID:
         raise ValueError(f"unknown course family {family!r}, choose from "

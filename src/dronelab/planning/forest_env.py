@@ -93,15 +93,20 @@ def ray_dirs(n_az: int, elev: list[float], cam: dict | None = None) -> np.ndarra
 
 
 def sensor_dirs(rays: dict) -> np.ndarray:
+    """Ray directions (n, 3) in the yaw frame for a sensor config ``rays`` (see ``ray_dirs``)."""
     return ray_dirs(rays["n_az"], rays["elev"], rays.get("cam"))
 
 
 def n_cam(rays: dict) -> int:
+    """Number of camera rays (``nx * ny``) in the sensor config ``rays``; 0 without camera."""
     c = rays.get("cam")
     return c["nx"] * c["ny"] if c else 0
 
 
 def obs_dim(rays: dict, history: int) -> int:
+    """Length of the observation vector for the sensor config ``rays`` and ``history`` past steps
+    (including the stacked camera frames).
+    """
     return (BASE_DIM + len(sensor_dirs(rays)) + HIST_FEATURES * history
             + n_cam(rays) * (int(rays.get("stack", 1)) - 1))
 
@@ -132,11 +137,18 @@ class CamStack:
 
 
 def make_history(rays: dict, history: int) -> History:
+    """History buffer of ``history`` past steps for the sensor config ``rays``."""
     return History(history, vel_at=3 + len(sensor_dirs(rays)))
 
 
 def room_ray_distances(origin: np.ndarray, dirs: np.ndarray, max_range: float) -> np.ndarray:
-    """Distance along each unit ray to the floor (z = 0) or the ceiling (``CEILING``)."""
+    """Distance along each unit ray to the floor (z = 0) or the ceiling (``CEILING``).
+
+    Args:
+        origin: ray origin (3,) [m].
+        dirs: unit ray directions (n, 3) in the world frame.
+        max_range: distances are capped here [m].
+    """
     dz = dirs[:, 2]
     with np.errstate(divide="ignore"):
         t = np.where(dz < 0, -origin[2] / dz, np.where(dz > 0, (CEILING - origin[2]) / dz, np.inf))
@@ -146,7 +158,14 @@ def room_ray_distances(origin: np.ndarray, dirs: np.ndarray, max_range: float) -
 def window_ray_distances(origin: np.ndarray, dirs: np.ndarray, goal: np.ndarray,
                          max_range: float) -> np.ndarray:
     """Distance along each unit ray to the goal wall: the plane x = goal x outside the window
-    (rays through the window opening see nothing)."""
+    (rays through the window opening see nothing).
+
+    Args:
+        origin: ray origin (3,) [m].
+        dirs: unit ray directions (n, 3) in the world frame.
+        goal: centre of the goal window (3,) [m].
+        max_range: distances are capped here [m].
+    """
     gate = goal_gate(goal)
     with np.errstate(divide="ignore", invalid="ignore"):
         t = (goal[0] - origin[0]) / dirs[:, 0]
@@ -160,8 +179,21 @@ def window_ray_distances(origin: np.ndarray, dirs: np.ndarray, goal: np.ndarray,
 def forest_observation(s: DroneState, bars: Bars, goal: np.ndarray, dirs: np.ndarray,
                        max_range: float, last_action: np.ndarray,
                        room: bool = False, window: bool = False) -> np.ndarray:
-    """Observation of the forest policy, shared by the environment and the benchmark wrapper
-    (``room``: the rays also see floor and ceiling, ``window``: the goal wall)."""
+    """Observation of the forest policy, shared by the environment and the benchmark wrapper.
+
+    Args:
+        s: current state.
+        bars: obstacles of the map.
+        goal: goal position (3,) [m].
+        dirs: ray directions (n, 3) in the yaw frame (``sensor_dirs``); rotated with the yaw.
+        max_range: sensor range [m]; distances are divided by it.
+        last_action: the previous policy action (4,).
+        room: the rays also see floor and ceiling.
+        window: the rays also see the goal wall around the window.
+
+    Returns goal direction (body frame), ray distances, velocity (body frame), the first two
+    columns of the attitude, body rates, height and the last action.
+    """
     R = quat_to_rot(s.quat)
     c, sn = np.cos(s.rpy[2]), np.sin(s.rpy[2])
     yaw = np.array([[c, -sn, 0.0], [sn, c, 0.0], [0.0, 0.0, 1.0]])
@@ -202,12 +234,20 @@ class WithCeiling:
 
 
 def goal_gate(goal: np.ndarray) -> Gate:
+    """Frameless gate (window) at ``goal`` facing +x: crossing its plane ends the flight."""
     return Gate(center=np.asarray(goal, float), normal=np.array([1.0, 0.0, 0.0]))
 
 
 def goal_course(seed: int, density: str, start: np.ndarray, goal: np.ndarray) -> Course:
     """Straight 1 m/s course start -> goal -> RUN_OUT: start point and time limit of a flight
-    (the policy ignores its reference)."""
+    (the policy ignores its reference).
+
+    Args:
+        seed: map seed (stored in the course).
+        density: map density (stored in the course params).
+        start: start position (3,) [m].
+        goal: goal position (3,) [m].
+    """
     path = _Path(np.array([start, (start + goal) / 2, goal, goal + [RUN_OUT, 0.0, 0.0]]))
     return Course(family="forest", seed=seed, speed=1.0, start=np.asarray(start, float),
                   params={"density": density}, hold_time=1.0, path=path,
@@ -215,7 +255,9 @@ def goal_course(seed: int, density: str, start: np.ndarray, goal: np.ndarray) ->
 
 
 def map_arrays(seed: int, density: str) -> dict:
-    """Bars, start and goal of a map (the planners' occupancy grid is not kept)."""
+    """Bars, start and goal of the map ``(seed, density)`` as arrays (the planners' occupancy grid
+    is not kept).
+    """
     f = make_forest(seed, density)
     return {"a": f.bars.a, "b": f.bars.b, "r": f.bars.r, "start": f.start, "goal": f.goal}
 
@@ -366,7 +408,14 @@ class ForestEnv(TrackingEnv):
 # ------------------------------------------------------------------------------ validation
 def validation_specs(controller: str, gains: dict | None, seeds=VAL_SEEDS,
                      **kw) -> list[EpisodeSpec]:
-    """The P validation maps (every density), flown by a policy (no waypoints)."""
+    """The P validation maps (every density), flown by a policy (no waypoints).
+
+    Args:
+        controller: controller name.
+        gains: policy parameters (model and normaliser paths).
+        seeds: map seeds per density.
+        **kw: passed on to every ``EpisodeSpec``.
+    """
     return [EpisodeSpec(controller, "forest", 0.0, s, gains=gains, forest={"density": d},
                         tags={"density": d}, **kw) for d in DENSITIES for s in seeds]
 
@@ -385,6 +434,7 @@ def forest_score(rows: list[dict]) -> dict:
 
 
 def forest_of(course: Course) -> Forest:
+    """The map of a forest course (from its seed and density)."""
     from dronelab.planning.forest import make_forest_cached
 
     return make_forest_cached(course.seed, course.params["density"])

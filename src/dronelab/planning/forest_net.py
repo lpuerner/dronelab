@@ -20,7 +20,12 @@ IMG_FEATURES = 64
 
 
 def image_index(rays: dict, dim: int) -> np.ndarray:
-    """Observation indices of the camera images, (stack, ny, nx), newest first."""
+    """Observation indices of the camera images, (stack, ny, nx), newest first.
+
+    Args:
+        rays: sensor config (camera size and number of stacked frames).
+        dim: length of the whole observation vector.
+    """
     c, st = rays["cam"], CamStack(rays)
     k = max(st.k, 0)
     cur = st.at + np.arange(st.n)
@@ -52,7 +57,12 @@ class ForestCNN(BaseFeaturesExtractor):
 
 
 def policy_kwargs(hp: dict) -> dict:
-    """SB3 ``policy_kwargs`` of a run: MLP, or (``cnn``) the CNN input in front of it."""
+    """SB3 ``policy_kwargs`` of a run: MLP, or (``cnn``) the CNN input in front of it.
+
+    Args:
+        hp: hyperparameters of the run: ``net`` (MLP layer sizes), ``log_std_init`` (initial
+            log action std), ``cnn`` (use the camera CNN) and ``rays`` (sensor config).
+    """
     kw = {"net_arch": list(hp["net"]), "log_std_init": hp["log_std_init"]}
     if hp.get("cnn"):
         rays = {**RAYS, **(hp.get("rays") or {})}

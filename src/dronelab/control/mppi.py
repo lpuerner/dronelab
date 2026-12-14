@@ -72,6 +72,9 @@ class MPPIGains:
 
 
 def load_surrogate(kind: str):
+    """Dynamics model for MPPI: ``"urdf"`` (data-sheet physics) or a key of ``MODELS``
+    (``"hybrid"`` = ``phys+mlp``, ``"mlp"``), loaded from ``MODEL_DIR``.
+    """
     from dronelab.surrogate.models import load_model, urdf_physics
 
     if kind == "urdf":
@@ -122,7 +125,12 @@ class MPPIController(Controller):
         self.gen = torch.Generator().manual_seed(0)  # same noise every episode -> reproducible
 
     def set_course(self, course) -> None:
-        """Tabulate the reference for the preview (called by the runner before the flight)."""
+        """Tabulate the reference for the preview (called by the runner before the flight).
+
+        Args:
+            course: the course to fly; its reference is sampled every control step up to the end
+                plus one horizon.
+        """
         n = int(math.ceil(course.duration / self.dt)) + HORIZON + 1
         refs = [course.reference(k * self.dt) for k in range(n)]
         self.ref_pos = torch.tensor(np.array([r.pos for r in refs]), dtype=torch.float32)

@@ -15,6 +15,13 @@ from dronelab.core.eval.runner import Trajectory  # noqa: E402
 
 
 def plot_trajectory(traj: Trajectory, path: str | Path, title: str = "") -> Path:
+    """Save a quick-look figure of one episode: 3-D path, position error and motor speeds.
+
+    Args:
+        traj: the flown episode.
+        path: target PNG; missing folders are created.
+        title: figure title.
+    """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     fig = plt.figure(figsize=(12, 5))
@@ -54,6 +61,13 @@ def save_captioned(fig, path: str | Path, title: str, text: str, dpi: int = 130)
 
     The description says what was tested and what is shown, so the figure can be read without
     the README. Both sit above the existing layout (y > 1), ``bbox_inches="tight"`` keeps them.
+
+    Args:
+        fig: the finished matplotlib figure.
+        path: target file.
+        title: one-line title.
+        text: description, wrapped to the figure width.
+        dpi: resolution of the saved image.
     """
     w, h = fig.get_size_inches()
     lines = textwrap.wrap(text, width=max(50, int(w * 15)))

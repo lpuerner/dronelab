@@ -9,10 +9,17 @@ CONTROLLERS = ("dsl_pid", "pid", "lqr", "lqi", "indi", "indi_sg", "mppi_hybrid",
 def make_controller(
     name: str, params, ctrl_dt: float, gains: dict | None = None, dither: dict | None = None
 ) -> Controller:
-    """Build a controller by name; ``gains`` are tuned parameters (ignored by dsl_pid).
+    """Build a controller by name.
 
-    ``dither`` (e.g. ``{"seed": 20001, "amp": 0.1}``) wraps the controller with an excitation
-    signal on the commanded wrench, see :mod:`dronelab.control.dither`.
+    Args:
+        name: one of ``CONTROLLERS`` (``dsl_pid``, ``pid``, ``lqr``, ``lqi``, ``indi``,
+            ``indi_sg``, ``mppi_hybrid``, ``mppi_urdf``, ``ppo``).
+        params: drone parameters of the backend (``backend.params``).
+        ctrl_dt: control period [s] (1/48 s).
+        gains: tuned parameters, usually ``best_params.yaml``; ``None`` = defaults. Ignored by
+            ``dsl_pid``; for ``ppo`` the paths of the policy and its observation normaliser.
+        dither: e.g. ``{"seed": 20001, "amp": 0.1}``: wraps the controller with an excitation
+            signal on the commanded wrench (surrogate data), see :mod:`dronelab.control.dither`.
     """
     ctrl = _base(name, params, ctrl_dt, gains)
     if dither:

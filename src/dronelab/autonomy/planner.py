@@ -23,14 +23,28 @@ from dronelab.core.tasks.courses import (
 
 
 def curvature_profile(path: _Path, a: float, v_max: float) -> _VariableSpeedProfile:
+    """Speed profile along ``path``: as fast as the lateral acceleration in curves and the
+    acceleration / braking limit allow.
+
+    Args:
+        path: the spline through the gates.
+        a: acceleration budget [m/s^2], shared by curve and speed changes.
+        v_max: upper speed limit [m/s].
+    """
     kappa = np.linalg.norm(path.curv, axis=1)
     return _VariableSpeedProfile(path.length, np.array([path.length]), np.array([v_max]), a,
                                  curv=lambda s: np.interp(s, path.s, kappa))
 
 
 def plan_course(course: Course, acc_frac: float, v_max: float = 5.0) -> Course:
-    """Re-plan a gate course (see module doc). The returned course is always flown:
-    the acceleration budget, not the course generator's check, is the limit here."""
+    """Re-plan a gate course (see module doc). The returned course is always flown: the
+    acceleration budget, not the course generator's check, is the limit here.
+
+    Args:
+        course: generated gate course; its path through the gates is kept.
+        acc_frac: acceleration budget as a fraction of g (the tuned speed setting).
+        v_max: upper speed limit [m/s].
+    """
     if not course.gates:
         raise ValueError("plan_course needs a course with gates")
     a = acc_frac * G

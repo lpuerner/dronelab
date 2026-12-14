@@ -27,6 +27,14 @@ def estimate_disturbance(model: Surrogate, pos, vel, rot, omega, u, warmup: int,
 
     Same idea as the integrator of LQI ("offset-free" MPC): what the model systematically
     misses right now - wind, payload - is assumed to stay for the prediction horizon.
+
+    Args:
+        model: the surrogate whose errors are measured.
+        pos: positions (B, T, 3) of a batch of windows; ``vel``, ``rot`` (B, T, 3, 3) and
+            ``omega`` (body rates) likewise.
+        u: commanded motor speeds (B, T - 1, 4) [RPM].
+        warmup: index of the last known step (the prediction starts there).
+        n: number of one-step errors that are averaged.
     """
     acc, alpha = 0, 0
     for k in range(warmup - n, warmup):
@@ -43,7 +51,14 @@ def evaluate(model: Surrogate, flights: list[Flight], batch: int = 2048,
              dob: bool = False) -> dict:
     """Per-rollout errors; flights shorter than warmup + 2 s are skipped (counted).
 
-    ``dob``: add the disturbance estimated from the warm-up steps to every prediction.
+    Args:
+        model: the surrogate to test.
+        flights: test flights; a rollout starts every ``EVERY`` steps.
+        batch: rollouts per batch.
+        dob: add the disturbance estimated from the warm-up steps to every prediction.
+
+    Returns arrays with one entry per rollout: errors in position, velocity, attitude and body
+    rates at the ``HORIZONS``, and the speed, acceleration and height at the start.
     """
     model.eval()
     hmax = HORIZONS[-1]
@@ -86,7 +101,12 @@ def evaluate(model: Surrogate, flights: list[Flight], batch: int = 2048,
 
 
 def per_flight(res: dict, key: str) -> np.ndarray:
-    """Mean error of each flight (flights x horizons) - the unit for medians and tests."""
+    """Mean error of each flight (flights x horizons) - the unit for medians and tests.
+
+    Args:
+        res: output of ``evaluate``.
+        key: error to average, e.g. ``"e_pos"``.
+    """
     fl = res["flight"]
     ids = np.unique(fl)
     return np.stack([res[key][fl == i].mean(0) for i in ids])
@@ -94,7 +114,9 @@ def per_flight(res: dict, key: str) -> np.ndarray:
 
 @torch.no_grad()
 def time_batch(model: Surrogate, n: int = 512, horizon: int = 20, repeats: int = 5) -> float:
-    """Wall time [ms] to roll out ``n`` command sequences of ``horizon`` steps (warm state)."""
+    """Wall time [ms] to roll out ``n`` command sequences of ``horizon`` steps (best of
+    ``repeats``, after one warm-up call).
+    """
     model.eval()
     eye = torch.eye(3).expand(n, WARMUP + 1, 3, 3).contiguous()
     pos = torch.zeros(n, WARMUP + 1, 3)

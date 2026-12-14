@@ -96,17 +96,26 @@ def _episodes(controller: str, seeds: range, n: int, gains: dict | None,
 
 def tuning_episodes(controller: str, gains: dict | None = None,
                     world: str = DEFAULT_WORLD) -> list[EpisodeSpec]:
+    """The 8 nominal tuning episodes (hover, figure-eight, helix, waypoints in turn; seeds 0-7).
+
+    Args:
+        controller: controller name (see ``make_controller``).
+        gains: parameters to fly with; ``None`` = defaults.
+        world: ``"real"`` (default) or ``"ideal"``.
+    """
     return _episodes(controller, TUNE_SEEDS, N_TUNE, gains, world)
 
 
 def validation_episodes(controller: str, gains: dict | None = None,
                         world: str = DEFAULT_WORLD) -> list[EpisodeSpec]:
+    """The 40 nominal validation episodes (seeds 100-139); arguments as ``tuning_episodes``."""
     return _episodes(controller, VAL_SEEDS, N_VAL, gains, world)
 
 
 def reference_episodes(world: str = DEFAULT_WORLD) -> list[EpisodeSpec]:
-    """Default LQR on the 8 tuning + 40 validation episodes (48 in total, seeds 0-199);
-    this is how the frozen stage-1 scales were measured."""
+    """Default LQR on the 8 tuning + 40 validation episodes (48 in total, seeds 0-199) of
+    ``world``; their mean RMSE and smoothness are the frozen scales of the objective J.
+    """
     gains = DEFAULTS["lqr"]
     return tuning_episodes("lqr", gains, world) + validation_episodes("lqr", gains, world)
 
@@ -122,7 +131,12 @@ def reference_scales(rows: list[dict]) -> tuple[dict, dict]:
 
 
 def objective_value(rows: list[dict], world: str = DEFAULT_WORLD) -> dict[str, float]:
-    """Aggregate episode rows into the protocol objective (failed setups count as crashes)."""
+    """Aggregate episode rows into the protocol objective J (failed set-ups count as crashes).
+
+    Args:
+        rows: result rows of ``run_spec`` (one per episode).
+        world: selects the frozen reference scales of that world.
+    """
     ref_rmse, ref_smooth = REF_RMSE[world], REF_SMOOTH[world]
     if ref_rmse is None or ref_smooth is None:
         raise RuntimeError(f"reference scales for world {world!r} not measured yet "

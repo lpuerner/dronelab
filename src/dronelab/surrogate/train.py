@@ -33,6 +33,14 @@ class TrainConfig:
 
 
 def rollout_loss(model: Surrogate, seg: Segments, warmup: int, horizon: int) -> torch.Tensor:
+    """Mean squared, scaled error of a multi-step rollout over a batch of windows.
+
+    Args:
+        model: the surrogate being trained.
+        seg: training windows of ``warmup + horizon + 1`` steps.
+        warmup: known steps at the start of each window.
+        horizon: predicted steps; every one is compared with the flight.
+    """
     p, v, r, w = model.rollout(seg.pos, seg.vel, seg.rot, seg.omega,
                                seg.u[:, :warmup + horizon], warmup, horizon)
     sl = slice(warmup + 1, warmup + horizon + 1)
@@ -46,6 +54,9 @@ def rollout_loss(model: Surrogate, seg: Segments, warmup: int, horizon: int) -> 
 
 @torch.no_grad()
 def evaluate_loss(model: Surrogate, seg: Segments, cfg: TrainConfig, batch: int = 1500) -> float:
+    """``rollout_loss`` over all windows ``seg`` in batches of ``batch``, with ``cfg``'s warm-up
+    and horizon (no gradients).
+    """
     model.eval()
     tot = 0.0
     for i in range(0, len(seg), batch):
@@ -57,7 +68,15 @@ def evaluate_loss(model: Surrogate, seg: Segments, cfg: TrainConfig, batch: int 
 
 def train(model: Surrogate, train_flights: list[Flight], val_flights: list[Flight],
           cfg: TrainConfig, log=print) -> dict:
-    """Train in place; returns the history. The best validation state is restored."""
+    """Train in place; returns the history. The best validation state is restored.
+
+    Args:
+        model: the surrogate to train.
+        train_flights: training flights (cut into windows).
+        val_flights: validation flights for early stopping.
+        cfg: training settings (horizon, learning rate, epochs, patience, seed).
+        log: function that receives one progress line per epoch.
+    """
     torch.manual_seed(cfg.seed)
     length = cfg.warmup + cfg.horizon + 1
     tr = make_segments(train_flights, length, cfg.stride)

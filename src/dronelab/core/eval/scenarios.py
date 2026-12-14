@@ -7,8 +7,7 @@ so all controllers face the same wind for the same seed.
 The real world already contains aerodynamics and 20 ms motor lag (see
 :mod:`dronelab.core.world`), so there is no separate "aero" scenario any more and the
 motor-lag scenarios replace the 20 ms by 50 / 100 ms. ``ideal`` flies in the old world
-without aerodynamics and lag as a cross-check. ``LEGACY_ORDER`` keeps the scenario names
-of the stage-1 benchmark (ideal world, 21 scenarios) so that its CSV can still be analysed.
+without aerodynamics and lag as a cross-check.
 """
 
 from __future__ import annotations
@@ -60,23 +59,20 @@ def _build() -> dict[str, Scenario]:
 
 
 SCENARIOS: dict[str, Scenario] = _build()
-LEGACY_ORDER = (
-    "nominal", "mass_0.8", "mass_0.9", "mass_1.1", "mass_1.2", "mass_1.3",
-    "wind_0.03", "wind_0.06", "wind_0.09", "gust_0.01", "gust_0.02", "gust_0.04",
-    "motor_0.02", "motor_0.05", "motor_0.1", "noise_low", "noise_mid", "noise_high",
-    "aero", "combo_mid", "combo_strong",
-)
 
 
 def scenario_order(names) -> list[str]:
-    """Protocol order of the scenario ``names`` found in a CSV (stage-1 or current set)."""
+    """The scenario ``names`` found in a CSV, in protocol order (unknown names last)."""
     names = set(names)
-    order = LEGACY_ORDER if names - set(SCENARIOS) else tuple(SCENARIOS)
-    return [n for n in order if n in names]
+    return [n for n in SCENARIOS if n in names] + sorted(names - set(SCENARIOS))
 
 
 def disturbance_fields(scenario: Scenario, seed: int) -> dict:
-    """DisturbanceConfig kwargs for one seed (wind magnitude -> seeded horizontal vector)."""
+    """DisturbanceConfig keyword arguments of ``scenario`` for one seed.
+
+    The wind magnitude [N] of the scenario becomes a horizontal force vector whose direction
+    depends only on ``seed``, so every controller meets the same wind.
+    """
     d = dict(scenario.dist)
     w = d.pop("wind", 0.0)
     if w:

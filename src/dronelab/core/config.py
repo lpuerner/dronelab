@@ -83,6 +83,7 @@ class ExperimentConfig(BaseModel):
 
 
 def load_config(path: str | Path | None = None) -> ExperimentConfig:
+    """Read an experiment YAML; ``path=None`` gives the defaults of ``ExperimentConfig``."""
     if path is None:
         return ExperimentConfig()
     with open(path, encoding="utf-8") as f:

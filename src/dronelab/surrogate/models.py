@@ -46,6 +46,7 @@ _EYE = torch.eye(3)
 
 
 def hat(w: torch.Tensor) -> torch.Tensor:
+    """Skew-symmetric matrices (..., 3, 3) of vectors ``w`` (..., 3), so that hat(w) v = w x v."""
     return (w @ _HAT_GEN.to(w.dtype)).reshape(*w.shape, 3)
 
 
@@ -63,19 +64,30 @@ def so3_exp(phi: torch.Tensor) -> torch.Tensor:
 
 
 def rot_error(r_hat: torch.Tensor, r: torch.Tensor) -> torch.Tensor:
-    """Small-angle attitude error vector (body frame) between two rotations (..., 3)."""
+    """Small-angle attitude error vector (body frame) between the predicted rotation ``r_hat``
+    and the true rotation ``r`` (..., 3, 3).
+    """
     e = r.transpose(-1, -2) @ r_hat
     return 0.5 * torch.stack([e[..., 2, 1] - e[..., 1, 2], e[..., 0, 2] - e[..., 2, 0],
                               e[..., 1, 0] - e[..., 0, 1]], -1)
 
 
 def rot_angle(r_hat: torch.Tensor, r: torch.Tensor) -> torch.Tensor:
-    """Geodesic angle [rad] between two rotations."""
+    """Geodesic angle [rad] between the rotations ``r_hat`` and ``r`` (..., 3, 3)."""
     tr = (r.transpose(-1, -2) @ r_hat).diagonal(dim1=-2, dim2=-1).sum(-1)
     return torch.acos(((tr - 1) / 2).clamp(-1.0, 1.0))
 
 
 def state_features(pos, vel, rot, omega) -> torch.Tensor:
+    """Network input of one state: height, velocity (body frame), gravity direction (body frame)
+    and body rates (10 values).
+
+    Args:
+        pos: positions (..., 3) [m]; only the height is used (ground effect).
+        vel: velocities (..., 3) in the world frame [m/s].
+        rot: rotations body -> world (..., 3, 3).
+        omega: body rates (..., 3) [rad/s].
+    """
     v_b = (rot.transpose(-1, -2) @ vel[..., None])[..., 0]
     g_b = rot[..., 2, :]  # R^T e_z
     return torch.cat([pos[..., 2:3], v_b, g_b, omega], -1)
@@ -109,10 +121,23 @@ class Physics(nn.Module):
         }
 
     def motor(self, m: torch.Tensor, u: torch.Tensor) -> torch.Tensor:
+        """One control step of the first-order motor model: state ``m`` (..., 4) moves towards the
+        command ``u`` (..., 4) [RPM].
+        """
         a = torch.exp(-DT / self.log_tau.exp())
         return a * m + (1 - a) * u
 
     def step(self, pos, vel, rot, omega, rpm, f_res=None, t_res=None):
+        """One control step of the rigid body with the motor speeds ``rpm`` held constant.
+
+        Args:
+            pos, vel: position and velocity in the world frame (..., 3).
+            rot: rotation body -> world (..., 3, 3).
+            omega: body rates (..., 3) [rad/s].
+            rpm: motor speeds (..., 4) acting during the step.
+            f_res: extra force (..., 3) [N] from the residual net or a disturbance estimate.
+            t_res: extra body torque (..., 3) [Nm].
+        """
         if step_kernel is not None and not torch.is_grad_enabled():
             return self._step_fast(pos, vel, rot, omega, rpm, f_res, t_res)
         kf = self.kf0 * self.log_kf.exp()
@@ -162,6 +187,14 @@ class Physics(nn.Module):
 
 
 def mlp(n_in: int, n_out: int, hidden: int, layers: int) -> nn.Sequential:
+    """MLP with SiLU activations whose last layer starts at zero.
+
+    Args:
+        n_in: input size.
+        n_out: output size.
+        hidden: neurons per hidden layer.
+        layers: number of hidden layers.
+    """
     mods: list[nn.Module] = []
     d = n_in
     for _ in range(layers):
@@ -176,6 +209,17 @@ def mlp(n_in: int, n_out: int, hidden: int, layers: int) -> nn.Sequential:
 class Surrogate(nn.Module):
     def __init__(self, kind: str, window: int = 1, hidden: int = 128, layers: int = 2,
                  params: DroneParams = CF2X, n_sub: int = 5):
+        """Dynamics model at the control rate.
+
+        Args:
+            kind: ``"phys"`` (fitted physics), ``"phys+mlp"`` (physics + residual net) or ``"mlp"``
+                (net predicts the velocity and rate changes).
+            window: number of past steps the net sees.
+            hidden: neurons per hidden layer.
+            layers: number of hidden layers.
+            params: drone parameters (mass, inertia, rotor positions; start values of k_F, k_M).
+            n_sub: physics sub-steps per control step.
+        """
         super().__init__()
         if kind not in KINDS:
             raise ValueError(f"unknown kind {kind!r}, choose from {KINDS}")
@@ -200,7 +244,9 @@ class Surrogate(nn.Module):
 
     @torch.no_grad()
     def fit_normalizer(self, seg: Segments) -> None:
-        """Feature statistics (and the output scale of the pure net) from training data."""
+        """Feature statistics (and the output scale of the pure net) from the training windows
+        ``seg``.
+        """
         raw = [state_features(seg.pos, seg.vel, seg.rot, seg.omega), seg.u / self.hover - 1]
         if self.kind == "phys+mlp":
             raw.append(seg.applied / self.hover - 1)  # the motor model's estimate tracks it
@@ -280,9 +326,8 @@ URDF_DRAG = (9.1785e-7, 10.311e-7)  # cf2x.urdf drag_coeff_xy, drag_coeff_z
 
 
 def urdf_physics(tau: float = 0.02) -> Surrogate:
-    """Physics with the data-sheet values (cf2x.urdf) and an assumed motor lag, not fitted.
-
-    The baseline a model-based controller would use without flight data.
+    """Physics with the data-sheet values (cf2x.urdf) and an assumed motor lag ``tau`` [s], not
+    fitted. The baseline a model-based controller would use without flight data.
     """
     model = Surrogate("phys")
     with torch.no_grad():  # k_F, k_M are the URDF values already (log factor 0)
@@ -292,10 +337,12 @@ def urdf_physics(tau: float = 0.02) -> Surrogate:
 
 
 def save_model(model: Surrogate, path, extra: dict | None = None) -> None:
+    """Save ``model`` (config + weights) and ``extra`` metadata to ``path``."""
     torch.save({"config": model.config, "state": model.state_dict(), "extra": extra or {}}, path)
 
 
 def load_model(path) -> tuple[Surrogate, dict]:
+    """Load a model saved with ``save_model``; returns (model in eval mode, extra metadata)."""
     ck = torch.load(path, map_location="cpu", weights_only=False)
     model = Surrogate(**ck["config"])
     model.load_state_dict(ck["state"])

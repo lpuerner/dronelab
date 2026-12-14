@@ -21,6 +21,15 @@ class PPOController(Controller):
     name = "ppo"
 
     def __init__(self, params: DroneParams, ctrl_dt: float, gains: dict):
+        """A trained PPO tracking policy as a benchmark controller.
+
+        Args:
+            params: drone parameters (for the rate loop below the policy).
+            ctrl_dt: control period [s].
+            gains: ``model`` (SB3 ``.zip``) and ``vecnormalize`` (``.pkl`` with the observation
+                statistics); optional ``action_tau`` (action low-pass [s]) and ``residual``
+                (residual-RL mode on top of INDI), as in training.
+        """
         from stable_baselines3 import PPO
 
         if not gains or "model" not in gains:
@@ -42,6 +51,7 @@ class PPOController(Controller):
         self.act_map.reset()
 
     def set_course(self, course) -> None:
+        """Keep ``course`` for the reference preview in the observation."""
         self.course = course
 
     def act(self, state: DroneState, ref: Reference) -> np.ndarray:

@@ -1,5 +1,5 @@
 # R1 in the real world (stage 0b): aerodynamics + 20 ms motor lag + extra aerodynamics.
-# Same structure as stage1.yaml; PID and LQI re-tuned in this world (tuning_real/).
+# Benchmark in the `real` world; tuned parameters from tuning_real/.
 name: r1
 world: real
 controllers: [dsl_pid, pid, lqi, indi, indi_sg, mppi_hybrid, mppi_urdf, ppo, ppo_res]   # LQR not re-tuned in the real world

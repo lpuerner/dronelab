@@ -22,6 +22,12 @@ def settling_time(t: np.ndarray, err: np.ndarray, tol: float = 0.05) -> float:
 
 
 def compute_metrics(traj: Trajectory, settle_tol: float = 0.05) -> dict[str, float]:
+    """Tracking metrics of one episode (position error, effort, smoothness, gates, ...).
+
+    Args:
+        traj: the flown episode with its reference.
+        settle_tol: position error [m] below which the drone counts as settled.
+    """
     err = np.linalg.norm(traj.pos - traj.ref_pos, axis=1)
     dt = traj.dt or (float(traj.t[1] - traj.t[0]) if len(traj.t) > 1 else 0.0)
     rpm_n = traj.rpm / traj.max_rpm

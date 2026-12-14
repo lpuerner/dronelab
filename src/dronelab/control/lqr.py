@@ -45,6 +45,7 @@ class LQRWeights:
 
 
 def discretize(A: np.ndarray, B: np.ndarray, dt: float) -> tuple[np.ndarray, np.ndarray]:
+    """Zero-order-hold discretisation of dx/dt = A x + B u with period ``dt`` [s] -> (Ad, Bd)."""
     n, m = B.shape
     M = np.zeros((n + m, n + m))
     M[:n, :n], M[:n, n:] = A, B
@@ -55,7 +56,14 @@ def discretize(A: np.ndarray, B: np.ndarray, dt: float) -> tuple[np.ndarray, np.
 def lqr_gain(
     params: DroneParams, dt: float, w: LQRWeights, integral: bool
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Return (K, closed-loop matrix) for the discrete system."""
+    """Return (K, closed-loop matrix) for the discrete system around hover.
+
+    Args:
+        params: drone parameters (linearisation point).
+        dt: control period [s].
+        w: Bryson weights: largest acceptable error per state and input (cost 1 / w^2).
+        integral: add integral states on the position error (LQI).
+    """
     A, B = linearize_hover(params)
     Ad, Bd = discretize(A, B, dt)
     q = [w.pos_xy, w.pos_xy, w.pos_z, w.vel_xy, w.vel_xy, w.vel_z,
@@ -82,6 +90,15 @@ class LQRController(Controller):
         integral: bool = False,
         max_tilt_deg: float = 45.0,
     ):
+        """LQR / LQI on the hover linearisation with feed-forward of the reference acceleration.
+
+        Args:
+            params: drone parameters.
+            ctrl_dt: control period [s].
+            weights: Bryson weights (``LQRWeights`` or dict of its fields); ``None`` = defaults.
+            integral: with integral states on the position error (LQI).
+            max_tilt_deg: limit of the feed-forward tilt [deg].
+        """
         self.p = params
         self.dt = ctrl_dt
         self.integral = integral

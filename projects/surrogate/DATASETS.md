@@ -54,4 +54,4 @@ Both kinds pass the feasibility check of the course generator (≤ 80 % thrust, 
 
 ## Archive
 
-`data/archive/stage1_ideal_world/` – the 1 660 flight logs of the stage-1 benchmark in the old ideal world (no aerodynamics, no motor lag). Not used by the surrogate; kept for the stage-1 analysis.
+`data/archive/stage1_ideal_world/` – the 1 660 flight logs of the stage-1 benchmark in the old ideal world (no aerodynamics, no motor lag). Not used by the surrogate; kept as an archive (the stage-1 results are in the git history).

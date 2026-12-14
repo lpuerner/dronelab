@@ -26,4 +26,10 @@ class Controller(ABC):
 
     @abstractmethod
     def act(self, state: DroneState, ref: Reference) -> np.ndarray:
-        """Return motor commands in RPM, shape (4,)."""
+        """Return motor commands in RPM, shape (4,).
+
+        Args:
+            state: the state the controller sees (with sensor noise if the scenario has it).
+            ref: reference at the current time: position, velocity and acceleration (world frame)
+                and yaw.
+        """

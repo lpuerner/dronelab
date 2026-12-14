@@ -71,7 +71,12 @@ def _dpow(r: int, tau):
 
 
 def minsnap_coeffs(pts: np.ndarray, T: np.ndarray) -> np.ndarray:
-    """Coefficients (m, ORDER + 1, 3) in normalised time tau = t / T_i of every segment."""
+    """Coefficients (m, ORDER + 1, 3) in normalised time tau = t / T_i of every segment.
+
+    Args:
+        pts: waypoints (m + 1, 3) [m]; the drone is at rest at the first and the last.
+        T: duration of each of the m segments [s].
+    """
     m, n = len(T), ORDER + 1
     A = np.zeros((n * m, n * m))
     b = np.zeros((n * m, 3))
@@ -99,7 +104,14 @@ def minsnap_coeffs(pts: np.ndarray, T: np.ndarray) -> np.ndarray:
 
 
 def minsnap_eval(c: np.ndarray, T: np.ndarray, t: np.ndarray, r: int = 0) -> np.ndarray:
-    """r-th time derivative at times t (clipped to the trajectory)."""
+    """r-th time derivative at times t (clipped to the trajectory).
+
+    Args:
+        c: coefficients from ``minsnap_coeffs``.
+        T: segment durations [s].
+        t: times [s].
+        r: derivative order (0 = position).
+    """
     edges = np.concatenate([[0.0], np.cumsum(T)])
     t = np.clip(t, 0.0, edges[-1])
     i = np.clip(np.searchsorted(edges, t, side="right") - 1, 0, len(T) - 1)
@@ -195,7 +207,15 @@ BACKENDS = {"spline": _spline, "minsnap": _minsnap, "minsnap_opt": _minsnap_opt}
 
 def flight_course(forest: Forest, waypoints: np.ndarray, backend: str, acc_frac: float,
                   v_max: float = 5.0) -> Course | None:
-    """Course from start through the waypoints to the goal and RUN_OUT beyond, or None."""
+    """Course from start through the waypoints to the goal and RUN_OUT beyond, or None.
+
+    Args:
+        forest: map (start, goal, collision check of the smoothed path).
+        waypoints: front-end waypoints (k, 3) from start to goal.
+        backend: ``"spline"``, ``"minsnap"`` or ``"minsnap_opt"`` (see ``BACKENDS``).
+        acc_frac: acceleration budget as a fraction of g.
+        v_max: upper speed limit [m/s].
+    """
     pts = np.vstack([waypoints, forest.goal + np.array([RUN_OUT, 0.0, 0.0])])
     out = BACKENDS[backend](forest, pts, acc_frac * G, v_max)
     if out is None:

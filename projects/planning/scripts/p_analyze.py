@@ -24,7 +24,6 @@ import yaml  # noqa: E402
 from scipy.stats import spearmanr, wilcoxon  # noqa: E402
 
 from dronelab.core.eval.plots import save_captioned  # noqa: E402
-from dronelab.core.tasks.gates import DRONE_RADIUS  # noqa: E402
 from dronelab.planning.forest import make_forest  # noqa: E402
 from dronelab.planning.trajectory import BACKENDS, flight_course  # noqa: E402
 
@@ -103,47 +102,6 @@ def plan_of(plans, split, density, seed, fe):
 
 
 # ----------------------------------------------------------------------------------- figures
-def plot_tradeoff(rows, cands, path):
-    fig, ax = plt.subplots(figsize=(8, 5))
-    for c in cands:
-        s = score([r for r in rows if r["candidate"] == c])
-        fe, be, ctrl = parts(c)
-        ax.scatter(s["time"], 100 * s["success"], s=70, marker=MARK[ctrl],
-                   color=COLORS[f"{fe}_{be}"], edgecolor=INK, lw=0.6, zorder=3, label=label(c))
-    ax.legend(fontsize=7, loc="lower right")
-    style(ax, "median time to goal of the successful flights [s]", "goal reached [%]")
-    fig.tight_layout()
-    save_captioned(fig, path, "P: time to goal vs. success (60 test maps, nominal)",
-                   "Every candidate = front end + back end + controller at the budget chosen on "
-                   "the validation maps. Colour: front end and back end, marker: controller "
-                   "(circle INDI, diamond LQI). Up and left is better.")
-    plt.close(fig)
-
-
-def plot_density(rows, cands, path):
-    fig, axs = plt.subplots(1, 2, figsize=(12, 4.2))
-    w = 0.8 / len(cands)
-    for i, c in enumerate(cands):
-        fe, be, ctrl = parts(c)
-        sc = [score([r for r in rows if r["candidate"] == c and r["density"] == d]) for d in DENS]
-        x = np.arange(3) + (i - len(cands) / 2 + 0.5) * w
-        kw = {"color": COLORS[f"{fe}_{be}"], "edgecolor": INK, "lw": 0.4,
-              "hatch": "//" if ctrl == "indi" else None}
-        axs[0].bar(x, [100 * s["success"] for s in sc], w, label=label(c), **kw)
-        axs[1].bar(x, [s["time"] for s in sc], w, **kw)
-    for ax, yl in zip(axs, ["goal reached [%]", "median time to goal [s]"], strict=True):
-        ax.set_xticks(range(3), DENS)
-        style(ax, "bar density", yl)
-    axs[0].set_ylim(50, 102)
-    axs[0].legend(fontsize=6.5, ncol=2, loc="lower left")
-    fig.tight_layout()
-    save_captioned(fig, path, "P: success and time to goal per bar density (test maps, nominal)",
-                   "20 maps per density (sparse / mid / dense = 20 / 40 / 60 vertical and as many "
-                   "horizontal bars). Hatched: INDI, plain: LQI. Times are medians over the "
-                   "successful flights.")
-    plt.close(fig)
-
-
 def plot_sweep(sweep, cands, sel, path):
     fig, axs = plt.subplots(1, 2, figsize=(12, 4.2))
     for c in cands:
@@ -186,29 +144,6 @@ def length_vs_time(rows, plans, be="spline", ctrl="lqi"):
                                             - turning(np.array(pa["waypoints"]))),
                         "dt": float(rb["goal_time"]) - float(ra["goal_time"])})
     return out
-
-
-def plot_length_vs_time(lv, path):
-    fig, axs = plt.subplots(1, 2, figsize=(11, 4.2), sharey=True)
-    cols = {"sparse": "#9ac0e0", "mid": "#4a8cc4", "dense": "#1b4f80"}
-    for ax, key, xl in ((axs[0], "dlen", "path length RRT* − A* [m]"),
-                        (axs[1], "dturn", "total turning RRT* − A* [deg]")):
-        for d in DENS:
-            v = [o for o in lv if o["density"] == d]
-            ax.scatter([o[key] for o in v], [o["dt"] for o in v], s=18, color=cols[d], label=d)
-        rho = spearmanr([o[key] for o in lv], [o["dt"] for o in lv])
-        ax.set_title(f"Spearman ρ = {rho.statistic:.2f} (p = {rho.pvalue:.2g})", fontsize=9,
-                     color=MUTED)
-        ax.axhline(0, color=MUTED, lw=0.8)
-        ax.axvline(0, color=MUTED, lw=0.8)
-        style(ax, xl, "time to goal RRT* − A* [s]" if key == "dlen" else "")
-    axs[0].legend(fontsize=8)
-    fig.tight_layout()
-    save_captioned(fig, path, "P: is the shorter path the faster flight? (spline + LQI)",
-                   "Per test map flown successfully by both: difference RRT* − A* of the smoothed "
-                   "path (left: length, right: sum of the direction changes at the waypoints) "
-                   "against the difference in time to goal.")
-    plt.close(fig)
 
 
 def planning_stats(plans):
@@ -256,57 +191,6 @@ def backend_times(plans, cfg):
     return out
 
 
-def plot_planning(st, bt, path):
-    fig, axs = plt.subplots(1, 2, figsize=(11, 4))
-    pos, labels = 0, []
-    for fe in FE:
-        for d in DENS:
-            axs[0].boxplot([st[(fe, d)]["t"]], positions=[pos], widths=0.6,
-                           patch_artist=True, boxprops={"facecolor": COLORS[f"{fe}_spline"],
-                                                        "alpha": 0.6}, showfliers=False)
-            labels.append(f"{FE[fe]}\n{d}")
-            pos += 1
-    axs[0].set_xticks(range(pos), labels, fontsize=8)
-    axs[0].set_yscale("log")
-    style(axs[0], "", "front end: search + shortcut [s]")
-    keys = [f"{fe}_{be}" for fe in FE for be in BE]
-    axs[1].boxplot([bt[k] for k in keys], positions=range(len(keys)), widths=0.6,
-                   showfliers=False, patch_artist=True,
-                   boxprops={"facecolor": "#dddddd"})
-    axs[1].set_xticks(range(len(keys)), [f"{FE[k.split('_', 1)[0]]}\n{BE[k.split('_', 1)[1]]}"
-                                         for k in keys], fontsize=8)
-    axs[1].set_yscale("log")
-    style(axs[1], "", "back end: waypoints -> trajectory [s]")
-    fig.tight_layout()
-    save_captioned(fig, path, "P: planning time (pure Python / numpy, one core of an i5-7300U)",
-                   "Left: front end per map and density (40 maps per density, validation "
-                   "and test; A*: one run, RRT*: 5000 iterations, 5 seeds per map). "
-                   "Right: back end "
-                   "incl. collision repair at 0.6 g on the first 5 test maps per density.")
-    plt.close(fig)
-
-
-def plot_clearance(rows, cands, path):
-    fig, ax = plt.subplots(figsize=(11, 3.8))
-    data = [[100 * float(r["obstacle_clearance_min"]) for r in rows
-             if r["candidate"] == c and r["obstacle_clearance_min"]] for c in cands]
-    bp = ax.boxplot(data, positions=range(len(cands)), widths=0.6, patch_artist=True,
-                    showfliers=True, flierprops={"ms": 3})
-    for patch, c in zip(bp["boxes"], cands, strict=True):
-        fe, be, _ = parts(c)
-        patch.set_facecolor(COLORS[f"{fe}_{be}"])
-    ax.axhline(100 * DRONE_RADIUS, color="#c8312b", lw=1, ls="--")
-    ax.text(len(cands) - 0.5, 100 * DRONE_RADIUS + 0.3, "drone radius (collision)",
-            fontsize=7, color="#c8312b", ha="right")
-    ax.set_xticks(range(len(cands)), [label(c).replace(" + ", "\n") for c in cands], fontsize=7)
-    style(ax, "", "smallest distance to a bar surface [cm]")
-    fig.tight_layout()
-    save_captioned(fig, path, "P: closest approach to a bar per flight (test maps, nominal)",
-                   "Distance of the centre of mass to the nearest bar surface; below the drone "
-                   "radius (6 cm) is a collision. The plans keep >= drone radius + 5 cm.")
-    plt.close(fig)
-
-
 def paired(rows):
     out = []
     for a, b in PAIRS:
@@ -322,29 +206,6 @@ def paired(rows):
     return out
 
 
-def plot_paired(res, path):
-    fig, ax = plt.subplots(figsize=(12, 4))
-    for i, o in enumerate(res):
-        fe, be, _ = parts(o["a"])
-        jit = np.random.default_rng(i).uniform(-0.15, 0.15, o["n"])
-        ax.scatter(i + jit, o["d"], s=10, color=COLORS[f"{fe}_{be}"], alpha=0.8,
-                   edgecolor="none")
-        ax.plot([i - 0.25, i + 0.25], [o["median"]] * 2, color=INK, lw=1.5)
-        ax.text(i, max(o["d"]) + 0.05, f"p_Holm {o['p_holm']:.3g}", ha="center", fontsize=7,
-                color=MUTED)
-    ax.axhline(0, color=MUTED, lw=1)
-    ax.set_xticks(range(len(res)), [f"{label(o['a'])}\n− {label(o['b'])}" for o in res],
-                  fontsize=6.5)
-    style(ax, "", "difference in time to goal [s]")
-    fig.tight_layout()
-    save_captioned(fig, path, "P: paired differences in time to goal (test maps, nominal)",
-                   "Per test map reached by both: time of the first minus the second (< 0: first "
-                   "is faster); bar = median. Each candidate at its own selected budget. Wilcoxon "
-                   f"signed-rank test, Holm-corrected over the {len(res)} comparisons.")
-    plt.close(fig)
-
-
-# ------------------------------------------------------------------------------------- main
 def main() -> None:
     cfg = yaml.safe_load(open(CONFIG))
     OUT.mkdir(parents=True, exist_ok=True)
@@ -356,17 +217,11 @@ def main() -> None:
              for c in cfg["controllers"]]
     by_time = sorted(cands, key=lambda c: score([r for r in rows if r["candidate"] == c])["time"])
 
-    plot_tradeoff(rows, cands, OUT / "tradeoff.png")
-    plot_density(rows, [c for c in by_time if parts(c)[1] != "minsnap"], OUT / "density.png")
     plot_sweep(sweep, cands, sel, OUT / "sweep.png")
     lv = length_vs_time(rows, plans)
-    plot_length_vs_time(lv, OUT / "length_vs_time.png")
     st, spread = planning_stats(plans)
     bt = backend_times(plans, cfg)
-    plot_planning(st, bt, OUT / "planning_time.png")
-    plot_clearance(rows, by_time, OUT / "clearance.png")
     res = paired(rows)
-    plot_paired(res, OUT / "paired.png")
 
     md = ["# P results (test maps 41000-41019 per density, nominal)", "",
           "| candidate | budget [g] | goal reached | sparse / mid / dense "

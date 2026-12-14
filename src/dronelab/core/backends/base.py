@@ -84,7 +84,17 @@ class Backend(ABC):
         init_rpy: np.ndarray | None = None,
         init_vel: np.ndarray | None = None,
         init_ang_vel: np.ndarray | None = None,
-    ) -> DroneState: ...
+    ) -> DroneState:
+        """Start a new episode and return the true initial state.
+
+        Args:
+            init_pos: start position (x, y, z) in the world frame [m].
+            seed: seeds the random parts of the episode (gusts, sensor noise); ``None`` keeps the
+                current random generator.
+            init_rpy: start attitude as roll, pitch, yaw [rad]; default level, yaw 0.
+            init_vel: start velocity in the world frame [m/s]; default 0.
+            init_ang_vel: start body rates [rad/s]; default 0.
+        """
 
     @property
     @abstractmethod
@@ -93,7 +103,12 @@ class Backend(ABC):
 
     @abstractmethod
     def step(self, rpm: np.ndarray) -> DroneState:
-        """Advance one control step and return the *true* state."""
+        """Advance one control step and return the *true* state.
+
+        Args:
+            rpm: commanded motor speeds [RPM], shape (4,), motor order of the CF2X URDF; clipped
+                to [0, max_rpm] and passed through the motor lag before they act.
+        """
 
     @abstractmethod
     def observe(self) -> DroneState:

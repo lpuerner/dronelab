@@ -1,7 +1,7 @@
 """Run a benchmark config and append one CSV row per episode (resumable).
 
     python projects/control/scripts/benchmark.py \
-        --config projects/control/configs/benchmark/stage1.yaml [--log-flights]
+        --config projects/control/configs/benchmark/r1.yaml [--log-flights]
 
 Rows already present in the CSV (same controller, part, scenario, family, speed, seed) are
 skipped, so an interrupted run simply continues. Every row stores the git commit and a hash
@@ -23,7 +23,7 @@ import yaml
 from dronelab.core.eval.parallel import EpisodePool, EpisodeSpec
 from dronelab.core.eval.scenarios import SCENARIOS, disturbance_fields
 
-PARAMS_DIR = "projects/control/results/tuning"
+PARAMS_DIR = "projects/control/results/tuning_real"
 RESULTS = "projects/control/results/benchmark"
 KEY = ("controller", "part", "scenario", "family", "speed", "seed")
 FIELDS = [

@@ -1,6 +1,6 @@
-"""Turn a benchmark CSV into tables, plots and the README results block.
+"""Turn a benchmark CSV into tables and plots (results/benchmark/<name>/report.md).
 
-    python projects/control/scripts/analyze.py --csv projects/control/results/benchmark/stage1.csv
+    python projects/control/scripts/analyze.py --csv projects/control/results/benchmark/r1.csv
 
 Success = course feasible, no crash. RMSE statistics use successful episodes only and are
 reported next to the success rate. Paired comparisons use the Wilcoxon signed-rank test on
@@ -14,7 +14,6 @@ import csv
 import itertools
 import json
 import os
-import re
 from collections import defaultdict
 from pathlib import Path
 
@@ -44,7 +43,6 @@ INK, MUTED, GRID = "#1f1f1e", "#6b6a66", "#e4e3df"
 NUM = ("speed", "level", "rmse_pos", "max_err", "final_err", "effort", "smoothness",
        "ctrl_ms_per_step",
        "gates_passed", "gates_total", "course_max_acc", "course_max_tilt_deg")
-MARK = ("<!-- STAGE1-RESULTS:START -->", "<!-- STAGE1-RESULTS:END -->")
 
 
 def load(path: Path) -> list[dict]:
@@ -471,10 +469,9 @@ def accel_bins(flights: list[Path], ctrls, out: Path) -> list[str]:
 
 # where the benchmark wrote its flight logs (see flight_dirs in the benchmark configs)
 FLIGHT_DIRS = {
-    "stage1": ["data/archive/stage1_ideal_world"],
     "r1": ["data/surrogate/T3_courses", "data/surrogate/T4_disturbances"],
 }
-LINK_BASE = Path(".")  # image links are written relative to the README that embeds them
+LINK_BASE = Path(".")  # image links are written relative to report.md (set in main)
 
 
 def link(p: Path) -> str:
@@ -485,15 +482,13 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--csv", default="projects/control/results/benchmark/r1.csv")
     ap.add_argument("--tuning", default="projects/control/results/tuning_real")
-    ap.add_argument("--readme", default="projects/control/README.md")
     ap.add_argument("--flights", nargs="+", default=None,
                     help="flight-log folders (default: FLIGHT_DIRS[<name>] or data/flights/<name>)")
     args = ap.parse_args()
     global LINK_BASE
-    LINK_BASE = Path(args.readme).parent
     path = Path(args.csv)
     rows = load(path)
-    out = path.with_suffix("")
+    out = LINK_BASE = path.with_suffix("")
     out.mkdir(parents=True, exist_ok=True)
     ctrls = ctrl_order(rows)
     ms = {c: np.nanmedian([r["ctrl_ms_per_step"] for r in rows if r["controller"] == c])
@@ -513,19 +508,8 @@ def main() -> None:
           + ", ".join(f"{c} {v:.3f} ms" for c, v in ms.items()) + ".",
           "", f"_{len(rows)} episodes, git {rows[0]['git']}, config {rows[0]['config_hash']}_"]
     text = "\n".join(md)
-    # report.md sits next to the images: strip the README-relative prefix
-    prefix = link(out) + "/"
-    (out / "report.md").write_text(text.replace(f"]({prefix}", "]("), encoding="utf-8")
+    (out / "report.md").write_text(text, encoding="utf-8")
     print(text.encode("ascii", "replace").decode())
-
-    readme = Path(args.readme)
-    if readme.exists():
-        r = readme.read_text(encoding="utf-8")
-        if MARK[0] in r:
-            r = re.sub(re.escape(MARK[0]) + ".*?" + re.escape(MARK[1]),
-                       lambda _: f"{MARK[0]}\n{text}\n{MARK[1]}", r, flags=re.S)
-            readme.write_text(r, encoding="utf-8")
-            print("README block updated")
 
 
 if __name__ == "__main__":

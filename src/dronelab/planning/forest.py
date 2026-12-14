@@ -58,6 +58,7 @@ class Bars:
         return float(n[i] - self.r[i]), v[i] / max(n[i], 1e-9)
 
     def hit(self, p: np.ndarray, radius: float = DRONE_RADIUS) -> bool:
+        """True if a sphere of ``radius`` [m] at ``p`` (3,) touches a bar."""
         return bool(self.distance(p) < radius)
 
     @cached_property
@@ -117,14 +118,19 @@ class Forest:
         return free_points(self, pts, c)
 
     def cell(self, p: np.ndarray) -> tuple[int, int, int]:
+        """Index of the occupancy-grid cell that contains point ``p`` (clamped to the grid)."""
         i = np.floor((np.asarray(p) - SPACE[:, 0]) / RES).astype(int)
         return tuple(int(v) for v in np.clip(i, 0, np.array(self.occ.shape) - 1))
 
     def center(self, idx) -> np.ndarray:
+        """Centre point [m] of the grid cell with index ``idx``."""
         return SPACE[:, 0] + (np.asarray(idx, float) + 0.5) * RES
 
 
 def free_points(forest: Forest, pts: np.ndarray, clearance: float) -> bool:
+    """True if all points ``pts`` (n, 3) are inside the flight space and at least ``clearance``
+    [m] away from every bar surface.
+    """
     inside = (np.all(pts[:, :2] >= SPACE[:2, 0]) and np.all(pts[:, :2] <= SPACE[:2, 1])
               and np.all(pts[:, 2] >= Z_FLY[0]) and np.all(pts[:, 2] <= Z_FLY[1]))
     return bool(inside and forest.bars.distance(pts).min() >= clearance)
@@ -168,12 +174,21 @@ def _occupancy(bars: Bars) -> np.ndarray:
 
 @lru_cache(maxsize=64)
 def make_forest_cached(seed: int, density: str) -> Forest:
-    """Per worker process: every candidate of a benchmark flies the same few maps."""
+    """``make_forest(seed, density)``, cached per worker process: every candidate of a benchmark
+    flies the same few maps.
+    """
     return make_forest(seed, density)
 
 
 def make_forest(seed: int, density: str = "mid", max_tries: int = 50) -> Forest:
-    """Deterministic map for ``(seed, density)``; resampled until A* finds a path."""
+    """Deterministic map for ``(seed, density)``; resampled until A* finds a path.
+
+    Args:
+        seed: map seed.
+        density: ``"sparse"``, ``"mid"`` or ``"dense"`` (number of vertical and horizontal
+            bars, see ``DENSITIES``).
+        max_tries: resampling attempts before giving up.
+    """
     from dronelab.planning.search import astar
 
     rng = np.random.default_rng([seed, _DENSITY_ID[density], 4242])

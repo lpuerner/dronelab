@@ -19,6 +19,13 @@ from dronelab.core.models.rigid_body import mixer_matrix, quat_to_rot
 
 
 def flight_arrays(traj: Trajectory, params: DroneParams) -> dict[str, np.ndarray]:
+    """All logged quantities of one flight as named arrays (body-frame values derived here).
+
+    Args:
+        traj: the flown episode; row k is the state before command k.
+        params: drone parameters, used for the modelled thrust and torques of the applied
+            motor speeds.
+    """
     R = np.array([quat_to_rot(q) for q in traj.quat])  # (T, 3, 3) body -> world
     vel_body = np.einsum("tji,tj->ti", R, traj.vel)
     angvel_body = np.einsum("tji,tj->ti", R, traj.ang_vel)
@@ -51,6 +58,15 @@ def flight_arrays(traj: Trajectory, params: DroneParams) -> dict[str, np.ndarray
 
 
 def save_flight(path: str | Path, traj: Trajectory, params: DroneParams, meta: dict) -> Path:
+    """Write one flight as compressed ``.npz`` and return its path.
+
+    Args:
+        path: target file; missing folders are created.
+        traj: the flown episode.
+        params: drone parameters (see ``flight_arrays``).
+        meta: extra metadata (controller, scenario, seed, ...), stored as JSON next to
+            ``traj.meta``.
+    """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     arrays = flight_arrays(traj, params)

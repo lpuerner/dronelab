@@ -21,9 +21,18 @@ class Mixer:
         self.w_max = params.max_rpm**2
 
     def rpm_to_wrench(self, rpm: np.ndarray) -> np.ndarray:
+        """Thrust [N] and body torques [Nm] (4,) produced by motor speeds ``rpm`` (4,)."""
         return self.M @ (np.asarray(rpm, float) ** 2)
 
     def wrench_to_rpm(self, thrust: float, torque: np.ndarray) -> np.ndarray:
+        """Motor speeds (4,) [RPM] for a desired wrench, saturated in priority order.
+
+        Roll/pitch torque is kept first, then collective thrust, then yaw torque.
+
+        Args:
+            thrust: collective thrust [N].
+            torque: body torques (3,) [Nm].
+        """
         Mi, w_max = self.M_inv, self.w_max
         w_rp = Mi @ np.array([0.0, torque[0], torque[1], 0.0])
         w_yaw = Mi @ np.array([0.0, 0.0, 0.0, torque[2]])

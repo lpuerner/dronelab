@@ -16,6 +16,11 @@ from numba import njit
 @njit(cache=True)
 def step_kernel(pos, vel, rot, omega, rpm, f_res, t_res, kf, km, kd_xy, kd_z, mass, grav,
                 inertia, rotor_xy, yaw_sign, n_sub, h):  # pragma: no cover - compiled
+    """``Physics.step`` for a flat batch of states, compiled with numba (inference only).
+
+    Arrays have shape (n, ...) as in ``Physics.step``; ``kf`` ... ``yaw_sign`` are the
+    (identified) physics parameters, ``n_sub`` sub-steps of ``h`` seconds are integrated.
+    """
     n = pos.shape[0]
     pos_o = np.empty_like(pos)
     vel_o = np.empty_like(vel)

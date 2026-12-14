@@ -24,7 +24,6 @@ import shutil
 import time
 from pathlib import Path
 
-import numpy as np
 import yaml
 
 from dronelab.autonomy.race import better, race_score, validation_specs
@@ -198,68 +197,6 @@ def plot(rows: list[dict], path: Path, cfg: dict) -> None:
     plt.close(fig)
 
 
-def plot_reward(out: Path, runs: list[str], path: Path, cfg: dict) -> None:
-    import matplotlib
-
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-
-    from dronelab.core.eval.plots import save_captioned
-
-    fig, ax = plt.subplots(figsize=(6.4, 3.6))
-    cmap = plt.get_cmap("tab10")
-    for i, run in enumerate(runs):
-        rr = list(csv.DictReader((out / run / "progress.csv").open()))
-        ax.plot([int(r["time/total_timesteps"]) / 1e6 + _start(cfg, run) for r in rr],
-                [float(r["rollout/ep_rew_mean"]) for r in rr], lw=1.2, color=cmap(i), label=run)
-    ax.set_xlabel("training steps [M]")
-    ax.set_ylabel("mean episode reward")
-    ax.grid(True, color="#e4e3df", lw=0.8)
-    ax.legend(frameon=False, fontsize=7.5)
-    fig.tight_layout()
-    text = TEXT[_env(cfg)]
-    save_captioned(fig, path, f"{text['name']}: training reward over steps",
-                   "Mean undiscounted return of the last 100 training episodes (SB3 "
-                   f"ep_rew_mean), logged once per update (4096 steps). {text['reward']}; "
-                   "training tasks only, with exploration noise.")
-    plt.close(fig)
-
-
-def plot_terms(out: Path, runs: list[str], path: Path, cfg: dict) -> None:
-    """Reward terms per training episode (runs whose environment logs them, ``terms/*``)."""
-    import matplotlib
-
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-
-    from dronelab.core.eval.plots import save_captioned
-
-    data = {r: list(csv.DictReader((out / r / "progress.csv").open())) for r in runs}
-    data = {r: [x for x in rr if x.get("terms/progress")] for r, rr in data.items()}
-    data = {r: rr for r, rr in data.items() if rr}
-    if not data:
-        return
-    keys = ["progress", "crash", "approach", "dact", "rate", "goal"]
-    fig, axes = plt.subplots(1, len(data), figsize=(4.8 * len(data), 3.6), squeeze=False)
-    cmap = plt.get_cmap("tab10")
-    for ax, (run, rr) in zip(axes[0], data.items(), strict=True):
-        x = [int(r["time/total_timesteps"]) / 1e6 + _start(cfg, run) for r in rr]
-        for i, k in enumerate(keys):
-            y = np.convolve([float(r[f"terms/{k}"]) for r in rr], np.ones(20) / 20, "valid")
-            ax.plot(x[19:], y, lw=1.2, color=cmap(i), label=k)
-        ax.axhline(0, color="#6b6a66", lw=0.8)
-        ax.set_title(run, fontsize=9)
-        ax.set_xlabel("training steps [M]")
-        ax.grid(True, color="#e4e3df", lw=0.8)
-    axes[0][0].set_ylabel("sum per episode")
-    axes[0][0].legend(frameon=False, fontsize=7.5)
-    fig.tight_layout()
-    save_captioned(fig, path, "RL on the bar forest: reward terms over training",
-                   "Mean sum of each reward term per training episode, per update (4096 steps), "
-                   "moving average over 20 updates; with exploration noise.")
-    plt.close(fig)
-
-
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", default=CONFIG)
@@ -276,10 +213,6 @@ def main() -> None:
     select(cfg, rows)
     rows = [r for r in rows if not r["run"].startswith("smoke")]  # pre-checks
     plot(rows, Path(cfg["out"]) / "race_over_steps.png", cfg)
-    runs = sorted({r["run"] for r in rows})
-    plot_reward(Path(cfg["out"]), runs, Path(cfg["out"]) / "reward_over_steps.png", cfg)
-    if _env(cfg) == "forest":
-        plot_terms(Path(cfg["out"]), runs, Path(cfg["out"]) / "terms_over_steps.png", cfg)
 
 
 if __name__ == "__main__":
